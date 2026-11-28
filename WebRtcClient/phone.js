@@ -1289,6 +1289,8 @@ window.SoftphoneWebRtc = (function () {
     function attachRemoteWebAudioPlayback(mediaStream, logSessionId, remoteAudioEl) {
         if (!mediaStream || typeof mediaStream.getAudioTracks !== 'function') return;
         if (!isRemotePlaybackViaWebAudio()) return;
+        const currentGraph = window._softphoneRemotePlayback;
+        if (currentGraph?.stream === mediaStream && currentGraph.ctx.state !== 'closed') return;
         teardownRemoteWebAudioPlayback();
         try {
             const AC = window.AudioContext || window.webkitAudioContext;
@@ -1302,10 +1304,17 @@ window.SoftphoneWebRtc = (function () {
             gain.gain.value = 1.0;
             source.connect(gain);
             gain.connect(ctx.destination);
-            window._softphoneRemotePlayback = { ctx, source, gain, stream: mediaStream, remoteAudioEl: remoteAudioEl || null };
+            const graph = { ctx, source, gain, stream: mediaStream, remoteAudioEl: remoteAudioEl || null };
+            window._softphoneRemotePlayback = graph;
 
+            const fallbackIfCurrent = (reason) => {
+                if (window._softphoneRemotePlayback === graph) {
+                    fallbackRemotePlaybackToHtmlAudio(remoteAudioEl, logSessionId, reason);
+                }
+            };
             const verifyRunning = (phase) => {
                 try {
+                    if (window._softphoneRemotePlayback !== graph) return;
                     if (ctx.state === 'running') {
                         sendEvent({
                             type: 'js_log',
@@ -1316,14 +1325,14 @@ window.SoftphoneWebRtc = (function () {
                         });
                         return;
                     }
-                    fallbackRemotePlaybackToHtmlAudio(remoteAudioEl, logSessionId, `AudioContext state=${ctx.state} (${phase})`);
+                    fallbackIfCurrent(`AudioContext state=${ctx.state} (${phase})`);
                 } catch { /* ignore */ }
             };
 
             const resumePromise = ctx.resume();
             if (resumePromise && typeof resumePromise.then === 'function') {
                 resumePromise.then(() => verifyRunning('resume')).catch(() => {
-                    fallbackRemotePlaybackToHtmlAudio(remoteAudioEl, logSessionId, 'AudioContext resume rejected');
+                    fallbackIfCurrent('AudioContext resume rejected');
                 });
             } else {
                 setTimeout(() => verifyRunning('immediate'), 50);
@@ -1331,7 +1340,7 @@ window.SoftphoneWebRtc = (function () {
             setTimeout(() => {
                 try {
                     if (ctx.state !== 'running') {
-                        fallbackRemotePlaybackToHtmlAudio(remoteAudioEl, logSessionId, `AudioContext still ${ctx.state} after 500ms`);
+                        fallbackIfCurrent(`AudioContext still ${ctx.state} after 500ms`);
                     }
                 } catch { /* ignore */ }
             }, 500);
@@ -1369,7 +1378,6 @@ window.SoftphoneWebRtc = (function () {
         } catch { /* ignore */ }
     }
 
-    /** After SDP renegotiation (re-INVITE), rebuild WebAudio graph — resume() alone is not enough. */
     function reattachRemoteWebAudioFromElement(logSessionId) {
         try {
             if (!isRemotePlaybackViaWebAudio()) return;
@@ -1380,7 +1388,6 @@ window.SoftphoneWebRtc = (function () {
             if (!tracks.length || tracks[0].readyState === 'ended') return;
             if (remoteAudio.volume !== 0) return;
             attachRemoteWebAudioPlayback(stream, logSessionId, remoteAudio);
-            remoteAudio.volume = 0;
         } catch { /* ignore */ }
     }
 
@@ -1538,127 +1545,99 @@ window.SoftphoneWebRtc = (function () {
         // instead of relying on ICE state which can be "connected" before audio begins.
         const remoteAudioStartedSentForSession = new Set();
 
-        const forceReconnectInboundFromReceivers = (reason) => {
+        const syncInboundPlaybackFromReceivers = () => {
             const pc = s.connection;
             const remoteAudio = document.getElementById('remoteAudio');
-            if (!pc || !remoteAudio) return;
+            if (!pc || !remoteAudio || s.isEnded()) return;
 
-            connectedRemoteAudioTrackIds.clear();
-            teardownRemoteWebAudioPlayback(sessionId);
-
-            const audioTracks = [];
-            try {
-                const receivers = pc.getReceivers();
-                for (let ri = 0; ri < receivers.length; ri++) {
-                    const t = receivers[ri].track;
-                    if (t && t.kind === 'audio' && t.readyState !== 'ended') {
-                        audioTracks.push(t);
-                        connectedRemoteAudioTrackIds.add(t.id);
-                    }
-                }
-            } catch { /* ignore */ }
-
+            const audioTracks = pc.getReceivers()
+                .map(receiver => receiver.track)
+                .filter(track => track?.kind === 'audio' && track.readyState === 'live');
             if (audioTracks.length === 0) return;
 
-            const ms = new MediaStream();
-            for (let i = 0; i < audioTracks.length; i++) {
-                ms.addTrack(audioTracks[i]);
-            }
+            const playingTracks = remoteAudio.srcObject?.getAudioTracks() || [];
+            const tracksChanged = playingTracks.length !== audioTracks.length
+                || audioTracks.some(track => !playingTracks.includes(track));
 
-            remoteAudio.srcObject = ms;
-            remoteAudio.muted = false;
-            if (isRemotePlaybackViaWebAudio()) {
-                remoteAudio.volume = 0;
-                attachRemoteWebAudioPlayback(ms, sessionId, remoteAudio);
-            } else {
-                remoteAudio.volume = 1;
-            }
-            resumeRemoteWebAudioPlaybackBestEffort();
-            void remoteAudio.play().catch(() => {});
+            // A re-INVITE can change RTP parameters while retaining the same receiver track.
+            // Replacing its stream resets playback and can interrupt the start of speech.
+            if (tracksChanged) {
+                const stream = new MediaStream(audioTracks);
+                remoteAudio.srcObject = stream;
+                connectedRemoteAudioTrackIds.clear();
+                audioTracks.forEach(track => connectedRemoteAudioTrackIds.add(track.id));
 
-            sendEvent({
-                type: 'js_log',
-                data: {
-                    level: 'critical',
-                    message: `[WebRTC] forceReconnectInboundFromReceivers(${reason}) tracks=${audioTracks.length}, session=${sessionId}`
+                remoteAudio.muted = false;
+                const useWebAudio = isRemotePlaybackViaWebAudio();
+                remoteAudio.volume = useWebAudio ? 0 : 1;
+                if (useWebAudio) {
+                    attachRemoteWebAudioPlayback(stream, sessionId, remoteAudio);
                 }
-            });
+                sendEvent({
+                    type: 'js_log',
+                    data: {
+                        level: 'critical',
+                        message: `[WebRTC] Remote playback attached to updated receiver tracks (tracks=${audioTracks.length}, session=${sessionId})`
+                    }
+                });
+            } else {
+                reattachRemoteWebAudioFromElement(sessionId);
+            }
+
+            resumeRemoteWebAudioPlaybackBestEffort();
+            if (tracksChanged || remoteAudio.paused) {
+                void remoteAudio.play().catch(() => {});
+            }
         };
 
-        const scheduleInboundMediaRecovery = (reason) => {
-            if (s._softphoneInboundRecoveryScheduled) return;
-            s._softphoneInboundRecoveryScheduled = true;
+        let inboundRecoveryStarted = false;
+        const scheduleInboundMediaRecovery = (pc, stableCount) => {
+            if (inboundRecoveryStarted || typeof pc.getStats !== 'function') return;
 
-            const runRecovery = (phase) => {
+            const canRecover = () => !s.isEnded()
+                && !s.isOnHold().local && !s.isOnHold().remote
+                && !remotePartyAnsweredSent
+                && s.connection === pc
+                && pc.signalingState === 'stable'
+                && sdpStableCount === stableCount
+                && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed');
+
+            setTimeout(async () => {
+                if (!canRecover()) return;
                 try {
-                    forceReconnectInboundFromReceivers(`${reason}:${phase}`);
-                } catch { /* ignore */ }
+                    const stats = await pc.getStats();
+                    if (!canRecover()) return;
 
-                if (!s._softphoneInboundRenegotiateDone && typeof s.renegotiate === 'function') {
-                    s._softphoneInboundRenegotiateDone = true;
-                    try {
-                        s.renegotiate({
-                            useUpdate: false,
-                            rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false }
-                        }, function () {
-                            sendEvent({
-                                type: 'js_log',
-                                data: {
-                                    level: 'critical',
-                                    message: `[WebRTC] inbound media renegotiate OK (${reason}:${phase}) session=${sessionId}`
-                                }
-                            });
-                            setTimeout(() => forceReconnectInboundFromReceivers(`${reason}:post-renegotiate`), 250);
-                        }, function (err) {
-                            sendEvent({
-                                type: 'js_log',
-                                data: {
-                                    level: 'critical',
-                                    message: `[WebRTC] inbound media renegotiate FAILED (${reason}:${phase}) session=${sessionId}: ${err}`
-                                }
-                            });
-                        });
-                    } catch (e) {
+                    const hasInboundAudio = Array.from(stats.values()).some(report =>
+                        report.type === 'inbound-rtp' && (report.kind || report.mediaType) === 'audio'
+                        && (report.packetsReceived > 0 || report.bytesReceived > 0));
+                    if (hasInboundAudio) return;
+
+                    // JsSIP can end the call if a re-INVITE fails. Use it only when media never arrived.
+                    inboundRecoveryStarted = s.renegotiate({
+                        useUpdate: false,
+                        rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false }
+                    }, () => {
                         sendEvent({
                             type: 'js_log',
                             data: {
                                 level: 'critical',
-                                message: `[WebRTC] inbound media renegotiate error (${reason}): ${e}`
+                                message: `[WebRTC] Inbound media renegotiation succeeded (session=${sessionId})`
+                            }
+                        });
+                    });
+                    if (inboundRecoveryStarted) {
+                        sendEvent({
+                            type: 'js_log',
+                            data: {
+                                level: 'critical',
+                                message: `[WebRTC] No inbound audio RTP after PBX re-INVITE; attempting media recovery (session=${sessionId})`
                             }
                         });
                     }
+                } catch (error) {
+                    console.warn('[WebRTC] Inbound media recovery failed:', error);
                 }
-            };
-
-            setTimeout(() => runRecovery('initial'), 350);
-
-            // If PBX bridged B-leg but still sends no inbound RTP, retry once.
-            setTimeout(() => {
-                try {
-                    if (s.isEnded && s.isEnded()) return;
-                    const pc = s.connection;
-                    if (!pc || typeof pc.getStats !== 'function') return;
-                    pc.getStats().then((stats) => {
-                        let inboundBytes = 0;
-                        stats.forEach((r) => {
-                            if (r.type === 'inbound-rtp' && r.kind === 'audio') {
-                                inboundBytes += r.bytesReceived || 0;
-                            }
-                        });
-                        if (inboundBytes > 0) return;
-                        if (s._softphoneInboundRenegotiateRetry) return;
-                        s._softphoneInboundRenegotiateRetry = true;
-                        s._softphoneInboundRenegotiateDone = false;
-                        sendEvent({
-                            type: 'js_log',
-                            data: {
-                                level: 'critical',
-                                message: `[WebRTC] inbound RTP still zero after ${reason}; retrying media recovery session=${sessionId}`
-                            }
-                        });
-                        runRecovery('rtp-watchdog');
-                    }).catch(() => {});
-                } catch { /* ignore */ }
             }, 2200);
         };
 
@@ -1685,8 +1664,6 @@ window.SoftphoneWebRtc = (function () {
                         sdpStableCount: sdpStableCount
                     }
                 });
-                // Miko/Asterisk often bridges trunk without refreshing WS RTP; client re-INVITE + receiver rebuild.
-                scheduleInboundMediaRecovery('remote_party_answered');
             }
         };
 
@@ -2419,8 +2396,8 @@ window.SoftphoneWebRtc = (function () {
                         // Speakers: Web Audio (default) или напрямую <audio> — см. callspire.remotePlayback
                         try {
                             if (isRemotePlaybackViaWebAudio()) {
-                                attachRemoteWebAudioPlayback(remoteAudio.srcObject, sessionId, remoteAudio);
                                 remoteAudio.volume = 0;
+                                attachRemoteWebAudioPlayback(remoteAudio.srcObject, sessionId, remoteAudio);
                                 sendEvent({
                                     type: 'js_log',
                                     data: {
@@ -2614,12 +2591,12 @@ window.SoftphoneWebRtc = (function () {
                                         }
                                     });
                                 } else {
-                                    console.log('[WebRTC] ✅ Audio playback verified: currentTime=', initialTime, ', paused=', isPaused);
+                                    console.log('[WebRTC] Audio element is not paused: currentTime=', initialTime);
                                     sendEvent({
                                         type: 'js_log',
                                         data: {
                                             level: 'critical',
-                                            message: `${verificationMessage} - ✅ Audio playback verified`
+                                            message: `${verificationMessage} - Audio element is not paused`
                                         }
                                     });
                                     
@@ -2658,36 +2635,21 @@ window.SoftphoneWebRtc = (function () {
                                         const timeDelta = laterTime - initialTime;
                                         const verification2sMessage = `[WebRTC] ===== AUDIO PLAYBACK VERIFICATION AFTER 2 SECONDS ===== currentTime=${laterTime} (delta=${timeDelta.toFixed(3)}s), paused=${laterPaused}, muted=${laterMuted}, volume=${laterVolume}, sinkId=${laterSinkId}, readyState=${laterReadyState}, streamActive=${stream2s?.active || false}, tracks=${stream2s?.getAudioTracks().length || 0}`;
                                         
-                                        if (laterTime === 0 && !laterPaused) {
-                                            console.error('[WebRTC] ❌❌❌ AUDIO ELEMENT IS PLAYING BUT NO DATA RECEIVED! ❌❌❌');
-                                            console.error('[WebRTC] ❌ currentTime is still 0 after 2 seconds - track is NOT transmitting audio data!');
-                                            sendEvent({
-                                                type: 'js_log',
-                                                data: {
-                                                    level: 'critical',
-                                                    message: `${verification2sMessage} - ❌❌❌ AUDIO ELEMENT IS PLAYING BUT NO DATA RECEIVED! currentTime is still 0 after 2 seconds - track is NOT transmitting audio data! ❌❌❌`
-                                                }
-                                            });
-                                        } else if (timeDelta === 0 && !laterPaused) {
-                                            console.error('[WebRTC] ❌❌❌ AUDIO ELEMENT IS PLAYING BUT currentTime NOT INCREASING! ❌❌❌');
-                                            console.error('[WebRTC] ❌ currentTime did not change after 2 seconds - track may not be transmitting audio data!');
-                                            sendEvent({
-                                                type: 'js_log',
-                                                data: {
-                                                    level: 'critical',
-                                                    message: `${verification2sMessage} - ❌❌❌ AUDIO ELEMENT IS PLAYING BUT currentTime NOT INCREASING! currentTime did not change after 2 seconds! ❌❌❌`
-                                                }
-                                            });
+                                        let playbackStatus;
+                                        if (stream2s !== stream) {
+                                            playbackStatus = 'Stream changed during verification';
+                                        } else if (laterPaused || timeDelta <= 0) {
+                                            playbackStatus = 'Audio element playback clock did not advance';
                                         } else {
-                                            console.log('[WebRTC] ✅ Audio data confirmed: currentTime=', laterTime, 'after 2 seconds (delta:', timeDelta.toFixed(3), 's)');
-                                            sendEvent({
-                                                type: 'js_log',
-                                                data: {
-                                                    level: 'critical',
-                                                    message: `${verification2sMessage} - ✅ Audio data confirmed: currentTime increased by ${timeDelta.toFixed(3)}s`
-                                                }
-                                            });
+                                            playbackStatus = 'Audio element playback clock advanced';
                                         }
+                                        sendEvent({
+                                            type: 'js_log',
+                                            data: {
+                                                level: 'critical',
+                                                message: `${verification2sMessage} - ${playbackStatus}`
+                                            }
+                                        });
                                     }, 2000);
                                 }
                             }, 500);
@@ -3851,7 +3813,7 @@ window.SoftphoneWebRtc = (function () {
                     checkConnectionEstablished();
                 });
 
-                // PBX often sends re-INVITE when the B-leg bridges. On stable, rebuild WebAudio + jitter hints — not just resume().
+                // PBX often sends a re-INVITE when the outbound leg bridges.
                 if (!pc._softphoneSignalingStableWired) {
                     pc._softphoneSignalingStableWired = true;
                     pc.addEventListener('signalingstatechange', () => {
@@ -3862,8 +3824,14 @@ window.SoftphoneWebRtc = (function () {
                         } catch { /* ignore */ }
 
                         if (sdpStableCount > 1) {
-                            // re-INVITE completed — rebuild inbound path from receivers (RTP path may have changed).
-                            forceReconnectInboundFromReceivers('sdp_renegotiated');
+                            try {
+                                syncInboundPlaybackFromReceivers();
+                            } catch (error) {
+                                console.warn('[WebRTC] Could not sync inbound playback:', error);
+                            }
+                            if (originateId) {
+                                scheduleInboundMediaRecovery(pc, sdpStableCount);
+                            }
 
                             sendEvent({
                                 type: 'sdp_renegotiated',
