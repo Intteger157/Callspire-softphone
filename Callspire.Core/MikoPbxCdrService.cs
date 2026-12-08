@@ -54,6 +54,34 @@ namespace Softphone
         /// <summary>
         /// Best-effort heartbeat so the PBX Gateway admin can show desktop/mac client + OS.
         /// </summary>
+        public Task ReportWebRtcOperatorHangupAsync(string? sessionId)
+        {
+            // JsSIP builds the session ID from the SIP Call-ID and a 10-character From tag.
+            if (string.IsNullOrEmpty(sessionId) || sessionId.Length <= 10 ||
+                sessionId.StartsWith("session_", StringComparison.Ordinal) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(sessionId, "[0-9a-v]{10}$"))
+                return Task.CompletedTask;
+            return ReportOperatorHangupAsync(sessionId[..^10]);
+        }
+
+        public async Task ReportOperatorHangupAsync(string? sipCallId)
+        {
+            if (string.IsNullOrEmpty(sipCallId))
+                return;
+            try
+            {
+                var body = new JObject { ["sip_call_id"] = sipCallId };
+                using var content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                using var response = await _http.PostAsync($"{_baseUrl}/api/client/operator-hangup", content).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                    AppLog.Log($"[PBX Gateway] ReportOperatorHangup HTTP {(int)response.StatusCode}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Log($"[PBX Gateway] ReportOperatorHangup error: {ex.Message}");
+            }
+        }
+
         public async Task ReportClientPresenceAsync()
         {
             try

@@ -294,6 +294,16 @@ namespace Softphone
             }
         }
         
+        private void ReportOperatorHangup(string? sipCallId)
+        {
+            if (!string.IsNullOrEmpty(sipCallId) && Application.Current.MainWindow is MainWindow mainWindow)
+            {
+                var gateway = mainWindow.GetMikoPbxCdrService();
+                if (gateway != null)
+                    _ = gateway.ReportOperatorHangupAsync(sipCallId);
+            }
+        }
+
         private async void RejectButton_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -313,7 +323,7 @@ namespace Softphone
                 if (_useWebRtc)
                 {
                     // WebRTC звонок - отклоняем через сервис (важно: с sessionId)
-                    await WebRtcHangupAsync();
+                    await WebRtcHangupAsync(operatorRequested: true);
                     
                     // Уведомляем MainWindow об отклонении входящего звонка
                     OnIncomingCallStatusChanged?.Invoke(_phoneNumber, _incomingCallStartTime, CallStatus.Cancelled, null);
@@ -338,7 +348,9 @@ namespace Softphone
                 else if (_sipService != null)
                 {
                     // SIPSorcery звонок
+                    var sipCallId = _sipService.GetSipCallId(incoming: true);
                     await _sipService.RejectIncomingCallAsync();
+                    ReportOperatorHangup(sipCallId);
                     // Ensure all tones stop and call is fully torn down
                     _sipService.Hangup();
                     
@@ -1305,7 +1317,7 @@ namespace Softphone
                 CallWindowHelpers.UpdateRingbackEndTime(_ringbackStartTime, ref _ringbackEndTime);
                 
                 // КРИТИЧНО: Вызываем hangup с правильным sessionId
-                await WebRtcHangupAsync();
+                await WebRtcHangupAsync(operatorRequested: true);
                 CallStatusTextBlock.Text = "Hanging up...";
                 CallStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
                 
@@ -1337,7 +1349,9 @@ namespace Softphone
                 _sipCallEndHandled = true;
                 
                 // Завершаем звонок
+                var sipCallId = _sipService.GetSipCallId(incoming: !_openedAsOutgoingCall);
                 _sipService.Hangup();
+                ReportOperatorHangup(sipCallId);
                 CallStatusTextBlock.Text = "Hanging up...";
                 
                 // Отправляем детальную информацию перед закрытием
@@ -1401,7 +1415,7 @@ namespace Softphone
                     AnswerButton.IsEnabled = false;
                     RejectButton.IsEnabled = false;
                     StopRingbackUiTimer();
-                    await WebRtcHangupAsync();
+                    await WebRtcHangupAsync(operatorRequested: true);
                     CallStatusTextBlock.Text = "Hanging up...";
                     
                     // Отправляем детальную информацию перед закрытием
@@ -3824,7 +3838,7 @@ namespace Softphone
             }
         }
         
-        private async Task WebRtcHangupAsync()
+        private async Task WebRtcHangupAsync(bool operatorRequested = false)
         {
             try
             {
@@ -3849,7 +3863,15 @@ namespace Softphone
                 }
                 
                 MainWindow.Log($"[WebRTC CallWindow] Calling (_webRtcService ?? WebRtcService.Main).HangupAsync with sessionId: {sessionId}");
-                await (_webRtcService ?? WebRtcService.Main).HangupAsync(sessionId);
+                var webRtc = _webRtcService ?? WebRtcService.Main;
+                bool canHangUp = webRtc.CurrentCallState is WebRtcCallState.Ringing or WebRtcCallState.Calling or WebRtcCallState.Connected;
+                await webRtc.HangupAsync(sessionId);
+                if (operatorRequested && canHangUp && Application.Current.MainWindow is MainWindow mainWindow)
+                {
+                    var gateway = mainWindow.GetMikoPbxCdrService();
+                    if (gateway != null)
+                        _ = gateway.ReportWebRtcOperatorHangupAsync(sessionId);
+                }
                 MainWindow.Log($"[WebRTC CallWindow] ✅ Hangup command sent via WebRTC service (sessionId: {sessionId ?? "null"})");
                 
                 // Даем время на обработку завершения звонка

@@ -1,149 +1,70 @@
-# Callspire Softphone
+<p align="center">
+  <img src="Callspire.Desktop/Assets/icon.png" width="88" height="88" alt="Callspire app icon">
+</p>
 
-**Callspire** is a corporate softphone with **SIP and WebRTC**, Kommo CRM, and PBX Gateway integration.
+<h1 align="center">Callspire Softphone</h1>
 
-> Tech stack: **.NET 8 · WPF (Windows) · SwiftUI (macOS) · SIPSorcery · WebRTC · NAudio · PortAudio**
+<p align="center">
+  SIP and WebRTC calling for Windows and macOS, with MikoPBX and Kommo integration.
+</p>
 
-[![Build](https://github.com/Intteger157/Callspire-softphone/actions/workflows/build.yml/badge.svg)](https://github.com/Intteger157/Callspire-softphone/actions/workflows/build.yml)
+<p align="center">
+  <a href="https://github.com/Intteger157/Callspire-softphone/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Intteger157/Callspire-softphone?label=Release"></a>
+  <a href="https://github.com/Intteger157/Callspire-softphone/actions/workflows/build.yml"><img alt="Build status" src="https://github.com/Intteger157/Callspire-softphone/actions/workflows/build.yml/badge.svg"></a>
+</p>
 
----
+## Download
+
+Open the [latest release](https://github.com/Intteger157/Callspire-softphone/releases/latest) and download the asset for your platform.
+
+| Platform | Asset | Installation |
+| --- | --- | --- |
+| Windows x64 | `Callspire-<version>-win-x64-setup.exe` | Run the installer. Microsoft Edge WebView2 Runtime is required. |
+| Windows ARM64 | `Callspire-<version>-win-arm64-setup.exe` | Run the ARM64 installer. Microsoft Edge WebView2 Runtime is required. |
+| macOS 12+ · Apple silicon | `Callspire-<version>-macos-arm64-unsigned.zip` or `.dmg` | Copy `Callspire.app` to Applications before launching. |
+| macOS 12+ · Intel | `Callspire-<version>-macos-x64-unsigned.zip` or `.dmg` | Copy `Callspire.app` to Applications before launching. |
+
+The Windows installers include the .NET runtime. For macOS packaging details, see the [macOS guide](Callspire.Mac/README.md).
 
 ## Features
 
-- SIP calling (G.711, G.722, Opus via Concentus)
-- WebRTC calling (WSS / TURN)
-- Windows WPF UI and macOS SwiftUI UI (dark / light / system)
-- Call history and detailed call statistics
-- Incoming / outgoing calls with call recording
-- Audio device selection (mic / speaker)
-- Acoustic echo cancellation: native `webrtc_apm.dll` on Windows, PortAudio + SoftwareAec on macOS
-- AmoCRM / Kommo CRM integration
-- MikoPBX CDR / caller-ID lookup
+- **Calling** over SIP (G.711, G.722 and Opus) or WebRTC with WSS and TURN.
+- **Call history and recordings** for reviewing inbound and outbound calls, with detailed call statistics.
+- **Audio controls** for selecting your microphone and speakers, with acoustic echo cancellation.
+- **PBX and CRM integration** for MikoPBX call history, Caller ID selection, click-to-call and Kommo call logging.
+- **Call reporting** through PBX Gateway. With an updated gateway, Callspire reports operator-initiated hangups and declines for Excel and CSV exports. The gateway calculates wait and talk time from MikoPBX call records.
 
----
+## Development
 
-## Project structure
+The application uses .NET 8 for shared telephony and application logic. Windows uses WPF and WebView2. macOS uses SwiftUI and WKWebView, with a .NET sidecar for telephony.
 
-```
-Callspire.sln
-├── Callspire.Core/          # Platform-agnostic business logic
-├── Callspire.AppHost/       # DesktopAppController + ViewModels (shared)
-├── Callspire.Desktop/       # Windows WPF + WebView2
-├── Callspire.Service/       # macOS telephony sidecar (JSON IPC)
-├── Callspire.Mac/           # SwiftUI app (WKWebView + sidecar)
-└── WebRtcClient/            # phone.js engine (Windows WebView2 / macOS WKWebView)
-```
+| Project | Role |
+| --- | --- |
+| [Callspire.Core](Callspire.Core/) | SIP, WebRTC and shared services |
+| [Callspire.AppHost](Callspire.AppHost/) | Shared application controller and call view models |
+| [Callspire.Desktop](Callspire.Desktop/) | Windows desktop app |
+| [Callspire.Mac](Callspire.Mac/) and [Callspire.Service](Callspire.Service/) | macOS desktop app and telephony sidecar |
+| [WebRtcClient](WebRtcClient/) | Shared WebRTC engine |
 
-### Target frameworks
-
-| Project | TFM(s) |
-|---|---|
-| `Callspire.Core` | `net8.0` |
-| `Callspire.AppHost` | `net8.0` |
-| `Callspire.Desktop` | `net8.0-windows10.0.17763` (WPF) |
-| `Callspire.Service` | `net8.0` (`osx-arm64` / `osx-x64` self-contained) |
-
----
-
-## Building
-
-### Prerequisites
-
-| Platform | Requirements |
-|---|---|
-| **Windows** | .NET SDK 8.0, WebView2 Runtime |
-| **macOS** | .NET SDK 8.0, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) |
-
-### Quick start
+**Windows** requires the .NET 8 SDK and WebView2 Runtime.
 
 ```powershell
-# Windows — PowerShell
-.\build.ps1                       # build all targets
-.\build.ps1 -Target windows       # Windows Desktop only
-.\build.ps1 -Target windows -Publish  # build + produce publish/ output
+.\build.ps1 -Target windows
+.\build.ps1 -Target windows -Publish
 ```
+
+**macOS** requires the .NET 8 SDK, Xcode 15 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
-# macOS / Linux — Bash
-chmod +x build.sh
-./build.sh windows                # compile-check Windows Desktop (from any OS with the SDK)
-./build.sh macos --publish        # sidecar + SwiftUI package (Mac only)
+./build.sh macos --publish
 ```
 
-### Manual per-project commands
+[GitHub Actions](https://github.com/Intteger157/Callspire-softphone/actions) builds both platforms. A version tag publishes installers and macOS packages to [Releases](https://github.com/Intteger157/Callspire-softphone/releases). See the [version and release guide](VERSION_GUIDE.md).
 
-```bash
-# Core (all platforms)
-dotnet build Callspire.Core/Callspire.Core.csproj
+## Related projects
 
-# Desktop — Windows WPF
-dotnet build Callspire.Desktop/Callspire.Desktop.csproj
-
-# macOS sidecar
-dotnet build Callspire.Service/Callspire.Service.csproj
-Callspire.Mac/Scripts/build-service.sh arm64
-```
-
-### Publish (self-contained examples)
-
-```bash
-# Windows x64
-dotnet publish Callspire.Desktop/Callspire.Desktop.csproj \
-    -c Release -r win-x64 --no-self-contained \
-    -o publish/windows
-
-# macOS — SwiftUI .app + sidecar (see Callspire.Mac/README.md)
-Callspire.Mac/Scripts/package-dmg.sh --arch arm64
-# → publish/macos/Callspire.app  (+ Callspire-arm64.dmg)
-```
-
----
-
-## CI / GitHub Actions
-
-The workflow at `.github/workflows/build.yml` runs two independent jobs on every push:
-
-| Job | Runner | TFM |
-|---|---|---|
-| Windows Desktop | `windows-latest` | `net8.0-windows10.0.17763` |
-| macOS sidecar | `macos-latest` | `Callspire.Service` (`net8.0`) |
-
-Compiled artifacts are uploaded via `actions/upload-artifact` and available for 30 days after each run.
-
-### GitHub Releases (Windows `.exe`)
-
-Push a version tag to publish a Windows zip to [GitHub Releases](https://github.com/Intteger157/Callspire-softphone/releases):
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-Workflow `.github/workflows/release.yml` builds a **self-contained** Windows installer **`Callspire-<version>-win-x64-setup.exe`** (Inno Setup: .NET runtime, ffmpeg, WebRtcClient, optional `webrtc_apm.dll`). Tags with a hyphen (e.g. `v1.0.0-beta.1`) are marked as pre-releases.
-
-The app is not a single loose `Callspire.exe` — it needs bundled DLLs and data folders; the setup exe installs everything. WebView2 Evergreen runtime must still be present on the PC (standard on Windows 10/11).
-
----
-
-## Optional native components
-
-| Component | Location | Purpose |
-|---|---|---|
-| `webrtc_apm.dll` | `native-aec/build/Release/` | Windows native AEC (webrtc audio processing module). Falls back to pure-C# SoftwareAec if absent. |
-| ffmpeg | `tools/` | Audio file conversion for call recordings. |
-| WebRtcClient JS bundle | `WebRtcClient/` | WebRTC JS engine: WebView2 on Windows, WKWebView on macOS. |
-
----
-
-## Related repositories
-
-Callspire is split across several GitHub repos. **This repository** is the **desktop softphone** (Windows + macOS).
-
-| Repository | Role |
-|---|---|
-| **[Callspire-softphone](https://github.com/Intteger157/Callspire-softphone)** (this repo) | Windows WPF + macOS SwiftUI desktop clients |
-| **[Callspire-PBX-Gateway](https://github.com/Intteger157/Callspire-PBX-Gateway)** | FastAPI gateway next to MikoPBX — CDR, originate, admin, WebRTC, Kommo |
-| **[Callspire-web-softphone](https://github.com/Intteger157/Callspire-web-softphone)** | Vue browser SPA served by the gateway at `/softphone/` |
-| **[Callspire.Gateway-for-MikoPBX](https://github.com/Intteger157/Callspire.Gateway-for-MikoPBX)** | One-command Linux installer: MikoPBX Docker + gateway + web UI |
-
-Desktop clients talk to the gateway using the stable Kommo/CDR API (`/api/kommo/*`, etc.). Gateway and web UI are deployed on the PBX server; desktop builds ship from this repo’s CI releases.
+| Project | What it provides |
+| --- | --- |
+| [Callspire PBX Gateway](https://github.com/Intteger157/Callspire-PBX-Gateway) | MikoPBX integration, call records, dashboards and Kommo synchronization |
+| [Callspire Web Softphone](https://github.com/Intteger157/Callspire-web-softphone) | Browser-based softphone served by the gateway |
+| [Callspire Gateway for MikoPBX](https://github.com/Intteger157/Callspire.Gateway-for-MikoPBX) | Linux installer for MikoPBX, the gateway and the web softphone |

@@ -270,14 +270,39 @@ namespace Softphone.AppHost.ViewModels
             AddDetail("Rejected by user");
             try
             {
-                if (_useWebRtc) { if (_webRtc != null) await _webRtc.HangupAsync(_webRtcSessionId).ConfigureAwait(false); }
-                else if (_sip != null) await _sip.RejectIncomingCallAsync().ConfigureAwait(false);
+                if (_useWebRtc)
+                {
+                    await HangupWebRtcAsync(operatorRequested: true).ConfigureAwait(false);
+                }
+                else if (_sip != null)
+                {
+                    var sipCallId = _sip.GetSipCallId(incoming: true);
+                    await _sip.RejectIncomingCallAsync().ConfigureAwait(false);
+                    ReportOperatorHangup(sipCallId);
+                }
             }
             catch (Exception ex) { Log($"reject failed: {ex.Message}"); }
             FinishAndClose("Call rejected", CallUiTone.Neutral, immediate: true);
         }
 
-        public async Task HangupAsync()
+        private void ReportOperatorHangup(string? sipCallId)
+        {
+            if (_controller.Gateway is { } gateway)
+                _ = gateway.ReportOperatorHangupAsync(sipCallId);
+        }
+
+        private async Task HangupWebRtcAsync(bool operatorRequested)
+        {
+            if (_webRtc == null)
+                return;
+            var sessionId = _webRtcSessionId;
+            bool canHangUp = _webRtc.CurrentCallState is WebRtcCallState.Ringing or WebRtcCallState.Calling or WebRtcCallState.Connected;
+            await _webRtc.HangupAsync(sessionId).ConfigureAwait(false);
+            if (operatorRequested && canHangUp && _controller.Gateway is { } gateway)
+                _ = gateway.ReportWebRtcOperatorHangupAsync(sessionId);
+        }
+
+        public async Task HangupAsync(bool operatorRequested = true)
         {
             if (_endedBy == CallEndedBy.Unknown) _endedBy = CallEndedBy.LocalUser;
             AddDetail("Hangup by user");
@@ -295,12 +320,15 @@ namespace Softphone.AppHost.ViewModels
                     }
                     else if (_webRtc != null)
                     {
-                        await _webRtc.HangupAsync(_webRtcSessionId).ConfigureAwait(false);
+                        await HangupWebRtcAsync(operatorRequested).ConfigureAwait(false);
                     }
                 }
                 else
                 {
+                    var sipCallId = _sip?.GetSipCallId(_request.IsIncoming);
                     _sip?.Hangup();
+                    if (operatorRequested)
+                        ReportOperatorHangup(sipCallId);
                 }
             }
             catch (Exception ex) { Log($"hangup failed: {ex.Message}"); }
@@ -423,7 +451,7 @@ namespace Softphone.AppHost.ViewModels
             if (!_completed)
             {
                 if (_endedBy == CallEndedBy.Unknown) _endedBy = CallEndedBy.LocalUser;
-                _ = HangupAsync();
+                _ = HangupAsync(operatorRequested: false);
                 Complete();
             }
             Dispose();
@@ -949,7 +977,7 @@ namespace Softphone.AppHost.ViewModels
                 if (t.IsCanceled || _wasAnswered || _closing) return;
                 Log($"connecting timeout after {ms} ms");
                 AddDetail("Timeout: no answer");
-                _ = HangupAsync();
+                _ = HangupAsync(operatorRequested: false);
                 Ui(() => FinishAndClose("No answer", CallUiTone.Bad));
             }, TaskScheduler.Default);
         }

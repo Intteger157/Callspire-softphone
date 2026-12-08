@@ -424,6 +424,8 @@ namespace Softphone
         public bool IsRegistered { get; private set; }
         public bool IsInCall => _userAgent?.IsCallActive == true;
 
+        public string? GetSipCallId(bool incoming) => incoming ? _incomingCallId : _currentOutgoingCallId;
+
         /// <summary>Earliest UTC time a new outbound INVITE may start (carrier/BYE teardown grace).</summary>
         private DateTime _outboundQuietUntilUtc = DateTime.MinValue;
 
