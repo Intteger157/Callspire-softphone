@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -35,7 +34,7 @@ namespace Softphone
             NativeWindowAppearanceManager.Attach(this);
             _bundle = bundle;
             _currentVersion = currentVersion;
-            _isMandatory = (bundle.Server?.Mandatory ?? false) || (bundle.GitHub?.Mandatory ?? false);
+            _isMandatory = bundle.GitHub?.Mandatory ?? false;
             
             ConfigureSourceButtons();
             LoadUpdateInfo();
@@ -50,10 +49,8 @@ namespace Softphone
 
         private void ConfigureSourceButtons()
         {
-            bool hasServer = UpdateCheckResult.IsNewerThanCurrent(_bundle.Server, _currentVersion);
             bool hasGitHub = UpdateCheckResult.IsNewerThanCurrent(_bundle.GitHub, _currentVersion);
 
-            ServerUpdateButton.Visibility = hasServer ? Visibility.Visible : Visibility.Collapsed;
             GitHubUpdateButton.Visibility = hasGitHub ? Visibility.Visible : Visibility.Collapsed;
         }
         
@@ -133,33 +130,12 @@ namespace Softphone
                 string latestVersion = display.Version.TrimStart('v', 'V');
                 LatestVersionTextBlock.Text = $"Latest version: {latestVersion}";
 
-                var notesParts = new System.Collections.Generic.List<string>();
-                if (UpdateCheckResult.IsNewerThanCurrent(_bundle.GitHub, _currentVersion)
-                    && !string.IsNullOrWhiteSpace(_bundle.GitHub!.Notes))
-                {
-                    notesParts.Add("GitHub:\n" + _bundle.GitHub.Notes);
-                }
-                if (UpdateCheckResult.IsNewerThanCurrent(_bundle.Server, _currentVersion)
-                    && !string.IsNullOrWhiteSpace(_bundle.Server!.Notes))
-                {
-                    notesParts.Add("Update server:\n" + _bundle.Server.Notes);
-                }
-                if (notesParts.Count == 0 && !string.IsNullOrWhiteSpace(display.Notes))
-                {
-                    ReleaseNotesContentTextBlock.Text = display.Notes!;
-                }
-                else if (notesParts.Count == 0)
-                {
-                    ReleaseNotesContentTextBlock.Text = "No release notes available.";
-                }
-                else
-                {
-                    ReleaseNotesContentTextBlock.Text = string.Join("\n\n", notesParts);
-                }
+                ReleaseNotesContentTextBlock.Text = string.IsNullOrWhiteSpace(display.Notes)
+                    ? "No release notes available." : display.Notes;
 
                 UpdateMessageTextBlock.Text = _isMandatory
                     ? "A mandatory update is available!"
-                    : "A new version is available. Choose where to download.";
+                    : "A new version is available from GitHub Releases.";
             }
             catch (Exception ex)
             {
@@ -169,9 +145,6 @@ namespace Softphone
 
         private void GitHubUpdateButton_Click(object sender, RoutedEventArgs e)
             => BeginDownloadFromSource(_bundle.GitHub);
-
-        private void ServerUpdateButton_Click(object sender, RoutedEventArgs e)
-            => BeginDownloadFromSource(_bundle.Server);
 
         private void BeginDownloadFromSource(UpdateInfo? source)
         {
@@ -223,6 +196,7 @@ namespace Softphone
 
         private async Task DownloadAndPrepareUpdateAsync()
         {
+            string? temporaryPath = null;
             try
             {
                 // Проверяем наличие URL для скачивания
@@ -248,11 +222,7 @@ namespace Softphone
                 string targetDir = AppDataHelper.GetUpdatesDirectory();
                 string targetPath = Path.Combine(targetDir, fileName);
 
-                // If file exists, overwrite (keeps UX simple)
-                if (File.Exists(targetPath))
-                {
-                    try { File.Delete(targetPath); } catch { /* ignore */ }
-                }
+                temporaryPath = Path.Combine(targetDir, Guid.NewGuid().ToString("N") + ".download");
 
                 _isDownloading = true;
                 _downloadCts?.Cancel();
@@ -260,7 +230,7 @@ namespace Softphone
 
                 LaterButton.IsEnabled = false;
                 GitHubUpdateButton.IsEnabled = false;
-                ServerUpdateButton.IsEnabled = false;
+
                 DownloadProgressPanel.Visibility = Visibility.Visible;
                 DownloadProgressBar.Value = 0;
                 DownloadStatusTextBlock.Text = "Downloading update...";
@@ -272,20 +242,13 @@ namespace Softphone
                 });
 
                 // Загружаем файл
-                await DownloadFileAsync(downloadUrl, targetPath, progress, _downloadCts.Token);
+                await DownloadFileAsync(downloadUrl, temporaryPath, progress, _downloadCts.Token);
+                DownloadStatusTextBlock.Text = "Verifying file integrity...";
+                if (!UpdateService.VerifyFileHash(temporaryPath, expectedSha256))
+                    throw new InvalidDataException("The installer does not match the SHA-256 digest from GitHub Releases.");
 
-                // Проверяем SHA256, если указан
-                if (!string.IsNullOrWhiteSpace(expectedSha256))
-                {
-                    DownloadStatusTextBlock.Text = "Verifying file integrity...";
-                    bool isValid = UpdateService.VerifyFileHash(targetPath, expectedSha256);
-                    
-                    if (!isValid)
-                    {
-                        File.Delete(targetPath);
-                        throw new Exception("File integrity check failed. The downloaded file may be corrupted or tampered with.");
-                    }
-                }
+                File.Move(temporaryPath, targetPath, overwrite: true);
+                temporaryPath = null;
 
                 _downloadedFilePath = targetPath;
                 _readyToInstall = true;
@@ -297,7 +260,7 @@ namespace Softphone
                 LaterButton.IsEnabled = true;
                 LaterButton.Content = "Close";
                 GitHubUpdateButton.Visibility = Visibility.Collapsed;
-                ServerUpdateButton.Visibility = Visibility.Collapsed;
+
                 UpdateButton.Visibility = Visibility.Visible;
                 UpdateButton.IsEnabled = true;
                 UpdateButton.Content = "Start installer";
@@ -320,6 +283,11 @@ namespace Softphone
             }
             finally
             {
+                if (temporaryPath != null)
+                {
+                    try { File.Delete(temporaryPath); }
+                    catch (IOException ex) { MainWindow.Log($"[UpdateAvailableWindow] Cleanup failed: {ex.Message}"); }
+                }
                 _isDownloading = false;
             }
         }
@@ -335,13 +303,7 @@ namespace Softphone
                 throw new InvalidOperationException("Download URL is missing.");
             }
 
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true });
-            http.DefaultRequestHeaders.UserAgent.Clear();
-            http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Callspire-Softphone", "1.0"));
-            http.Timeout = TimeSpan.FromMinutes(10); // Таймаут для больших файлов
-
-            using var response = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
+            using var response = await GitHubUpdateService.OpenInstallerDownloadAsync(downloadUrl, cancellationToken);
 
             long? totalBytes = response.Content.Headers.ContentLength;
 
@@ -379,7 +341,7 @@ namespace Softphone
             LaterButton.IsEnabled = true;
             LaterButton.Content = "Update Later";
             GitHubUpdateButton.IsEnabled = true;
-            ServerUpdateButton.IsEnabled = true;
+
             ConfigureSourceButtons();
             UpdateButton.Visibility = Visibility.Collapsed;
             UpdateButton.IsEnabled = true;
@@ -403,6 +365,9 @@ namespace Softphone
                     UpdateButton.Content = "Update Now";
                     return;
                 }
+
+                if (!UpdateService.VerifyFileHash(_downloadedFilePath, _updateInfo?.Sha256))
+                    throw new InvalidDataException("The installer does not match the SHA-256 digest from GitHub Releases.");
 
                 string ext = Path.GetExtension(_downloadedFilePath).ToLowerInvariant();
                 if (ext != ".exe" && ext != ".msi")

@@ -687,7 +687,7 @@ namespace Softphone
                 
                 Log("[MainWindow] Checking for updates on startup...");
                 
-                var updateBundle = await UpdateService.CheckAllSourcesAsync();
+                var updateBundle = await UpdateService.CheckGitHubAsync();
                 string currentVersion = UpdateService.GetCurrentVersion();
 
                 if (updateBundle.HasUpgrade(currentVersion))

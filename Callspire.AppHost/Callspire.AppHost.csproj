@@ -9,7 +9,7 @@
 	  No WPF / Avalonia / WebView types may appear here.
 	-->
 	<PropertyGroup>
-		<TargetFramework>net8.0</TargetFramework>
+		<TargetFrameworks>net8.0;net10.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<!-- PortAudio callback code writes directly into native buffers -->
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>

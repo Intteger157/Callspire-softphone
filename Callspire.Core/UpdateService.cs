@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -8,21 +7,9 @@ using Newtonsoft.Json;
 
 namespace Softphone
 {
-    /// <summary>
-    /// Сервис для проверки обновлений через собственный сервер
-    /// </summary>
-    public class UpdateService
+    /// <summary>Shared version and verification helpers for GitHub updates.</summary>
+    public static class UpdateService
     {
-        private static readonly HttpClient _httpClient;
-        
-        static UpdateService()
-        {
-            _httpClient = new HttpClient();
-            _httpClient.Timeout = TimeSpan.FromSeconds(30); // Устанавливаем таймаут один раз при создании
-        }
-        
-        private const string UpdateServerBaseUrl = "https://callspire.update.portalhm.cc";
-        private const string UpdateInfoEndpoint = "/update.json"; // или /latest.json
         private const int UpdateCheckIntervalHours = 24; // Проверка раз в 24 часа
         
         /// <summary>
@@ -155,144 +142,22 @@ namespace Softphone
             return "1.0.0"; // Fallback версия
         }
         
-        /// <summary>
-        /// macOS: GitHub Releases only. Windows: update server + GitHub Releases.
-        /// </summary>
-        public static async Task<UpdateCheckResult> CheckAllSourcesAsync(bool forceCheck = false)
-        {
-            if (!forceCheck && !ShouldCheckForUpdates())
-                return new UpdateCheckResult();
-
-            string current = GetCurrentVersion();
-            UpdateInfo? server = null;
-            UpdateInfo? github = null;
-            bool anySourceResponded = false;
-            bool allSourcesResponded = true;
-
-            if (OperatingSystem.IsWindows())
-            {
-                server = await FetchUpdateServerReleaseAsync().ConfigureAwait(false);
-                if (server != null)
-                {
-                    anySourceResponded = true;
-                    if (CompareVersions(current, server.Version) >= 0)
-                        server = null;
-                }
-                else
-                {
-                    allSourcesResponded = false;
-                }
-
-                github = await GitHubUpdateService.FetchLatestReleaseAsync().ConfigureAwait(false);
-                if (github != null)
-                {
-                    anySourceResponded = true;
-                    if (CompareVersions(current, github.Version) >= 0)
-                        github = null;
-                }
-                else
-                {
-                    allSourcesResponded = false;
-                }
-            }
-            else if (OperatingSystem.IsMacOS())
-            {
-                github = await GitHubUpdateService.FetchLatestReleaseAsync().ConfigureAwait(false);
-                if (github != null)
-                {
-                    anySourceResponded = true;
-                    if (CompareVersions(current, github.Version) >= 0)
-                        github = null;
-                }
-            }
-            else
-            {
-                server = await FetchUpdateServerReleaseAsync().ConfigureAwait(false);
-                if (server != null)
-                {
-                    anySourceResponded = true;
-                    if (CompareVersions(current, server.Version) >= 0)
-                        server = null;
-                }
-            }
-
-            // A failed source is retried on next launch instead of waiting out the 24h interval.
-            if (anySourceResponded && allSourcesResponded)
-                SaveLastCheckTime(DateTime.Now);
-
-            return new UpdateCheckResult { Server = server, GitHub = github };
-        }
-
-        /// <summary>
-        /// Back-compat: returns the newest available update for this platform.
-        /// </summary>
         public static async Task<UpdateInfo?> CheckForUpdateAsync(bool forceCheck = false)
         {
-            var bundle = await CheckAllSourcesAsync(forceCheck).ConfigureAwait(false);
-            string current = GetCurrentVersion();
-            if (OperatingSystem.IsMacOS())
-                return bundle.GitHub;
-            return bundle.NewestAvailable(current) ?? bundle.Server ?? bundle.GitHub;
+            if (!forceCheck && !ShouldCheckForUpdates())
+                return null;
+
+            var latest = await GitHubUpdateService.FetchLatestReleaseAsync().ConfigureAwait(false);
+            if (latest == null)
+                return null;
+
+            SaveLastCheckTime(DateTime.Now);
+            return CompareVersions(GetCurrentVersion(), latest.Version) < 0 ? latest : null;
         }
 
-        /// <summary>
-        /// Fetches update metadata from the legacy update server (no version comparison).
-        /// </summary>
-        internal static async Task<UpdateInfo?> FetchUpdateServerReleaseAsync()
-        {
-            try
-            {
-                string url = $"{UpdateServerBaseUrl}{UpdateInfoEndpoint}";
+        public static async Task<UpdateCheckResult> CheckGitHubAsync(bool forceCheck = false) =>
+            new() { GitHub = await CheckForUpdateAsync(forceCheck).ConfigureAwait(false) };
 
-                AppLog.Log($"[UpdateService] Checking update server: {url}");
-
-                HttpResponseMessage response = await _httpClient.GetAsync(url).ConfigureAwait(false);
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    AppLog.Log($"[UpdateService] Server returned status: {response.StatusCode}");
-                    return null;
-                }
-
-                string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                UpdateInfo? updateInfo;
-                try
-                {
-                    updateInfo = JsonConvert.DeserializeObject<UpdateInfo>(json);
-                }
-                catch (JsonException jsonEx)
-                {
-                    AppLog.Log($"[UpdateService] JSON parsing error: {jsonEx.Message}");
-                    AppLog.Log($"[UpdateService] JSON content (first 500 chars): {json.Substring(0, Math.Min(500, json.Length))}");
-                    return null;
-                }
-
-                if (updateInfo == null || string.IsNullOrEmpty(updateInfo.Version))
-                {
-                    AppLog.Log("[UpdateService] Update server payload missing version");
-                    return null;
-                }
-
-                updateInfo.DownloadSource = "server";
-                AppLog.Log($"[UpdateService] Update server latest: {updateInfo.Version}");
-                return updateInfo;
-            }
-            catch (TaskCanceledException)
-            {
-                AppLog.Log("[UpdateService] Update server check timed out");
-            }
-            catch (HttpRequestException ex)
-            {
-                AppLog.Log($"[UpdateService] Network error (update server): {ex.Message}");
-            }
-            catch (Exception ex)
-            {
-                AppLog.Log($"[UpdateService] Error (update server): {ex.Message}");
-            }
-
-            return null;
-        }
-        
         /// <summary>
         /// Сравнивает две версии в формате "x.y.z"
         /// </summary>
@@ -351,12 +216,12 @@ namespace Softphone
         /// <summary>
         /// Проверяет SHA256 хеш скачанного файла
         /// </summary>
-        public static bool VerifyFileHash(string filePath, string expectedHash)
+        public static bool VerifyFileHash(string filePath, string? expectedHash)
         {
             if (string.IsNullOrWhiteSpace(expectedHash))
             {
-                AppLog.Log("[UpdateService] No SHA256 hash provided in update info, skipping verification");
-                return true; // Если хеш не указан, пропускаем проверку
+                AppLog.Log("[UpdateService] GitHub SHA-256 digest is missing.");
+                return false;
             }
             
             string actualHash = CalculateFileSha256(filePath);
@@ -395,9 +260,6 @@ namespace Softphone
         [JsonProperty("mandatory")]
         public bool Mandatory { get; set; } = false;
 
-        /// <summary><c>server</c> or <c>github</c> — not serialized from update.json.</summary>
-        [JsonIgnore]
-        public string DownloadSource { get; set; } = "server";
 
         /// <summary>Optional macOS package (.dmg/.zip). When absent, macOS falls back to <see cref="Url"/>.</summary>
         [JsonProperty("mac_url")]

@@ -680,7 +680,7 @@ namespace Softphone.AppHost.ViewModels
                 }
                 else
                 {
-                    var bundle = await UpdateService.CheckAllSourcesAsync(forceCheck: true).ConfigureAwait(false);
+                    var bundle = await UpdateService.CheckGitHubAsync(forceCheck: true).ConfigureAwait(false);
                     var current = UpdateService.GetCurrentVersion();
                     UiThread.BeginInvoke(() =>
                     {
@@ -692,13 +692,8 @@ namespace Softphone.AppHost.ViewModels
                             return;
                         }
 
-                        var parts = new System.Collections.Generic.List<string>();
-                        if (UpdateCheckResult.IsNewerThanCurrent(bundle.GitHub, current))
-                            parts.Add($"GitHub {bundle.GitHub!.Version}");
-                        if (UpdateCheckResult.IsNewerThanCurrent(bundle.Server, current))
-                            parts.Add($"Update server {bundle.Server!.Version}");
-                        UpdateStatus = "Available: " + string.Join(", ", parts);
-                        UpdateUrl = bundle.GitHub?.Url ?? bundle.Server?.Url ?? "";
+                        UpdateStatus = $"GitHub: version {bundle.GitHub!.Version} is available.";
+                        UpdateUrl = bundle.GitHub.Url;
                         UpdateAvailable = !string.IsNullOrWhiteSpace(UpdateUrl);
                     });
                 }

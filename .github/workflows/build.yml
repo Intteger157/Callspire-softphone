@@ -30,11 +30,11 @@ jobs:
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
           global-json-file: global.json
 
       - name: Publish
-        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net8.0-windows10.0.17763 -c Release -r win-x64 --no-self-contained -o publish/windows
+        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net10.0-windows10.0.17763 -c Release -r win-x64 --no-self-contained -o publish/windows
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -54,11 +54,11 @@ jobs:
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
           global-json-file: global.json
 
       - name: Publish
-        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net8.0-windows10.0.17763 -c Release -r win-arm64 --no-self-contained -o publish/windows-arm64
+        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net10.0-windows10.0.17763 -c Release -r win-arm64 --no-self-contained -o publish/windows-arm64
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -78,7 +78,7 @@ jobs:
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
           global-json-file: global.json
 
       - name: Install XcodeGen
@@ -140,7 +140,7 @@ jobs:
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
           global-json-file: global.json
 
       - name: Install XcodeGen

@@ -73,7 +73,7 @@ function Build-Core {
 
 function Build-Windows {
     Write-Host "`n=== Desktop (Windows) ===" -ForegroundColor Yellow
-    $tfm = "net8.0-windows10.0.17763"
+    $tfm = "net10.0-windows10.0.17763"
     Invoke-ProjectCommand -Command build -ProjectRelativePath "Callspire.Desktop\Callspire.Desktop.csproj" `
         -ExtraArguments @('-f', $tfm)
     if ($Publish) {

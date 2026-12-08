@@ -39,7 +39,7 @@ build_windows() {
   yellow "Desktop (Windows — compile verification)"
   # Compiles on non-Windows (no WPF binary produced; Windows-only code is #if WINDOWS)
   run build "$ROOT/Callspire.Desktop/Callspire.Desktop.csproj" \
-      -f net8.0-windows10.0.17763 -c "$CONFIGURATION"
+      -f net10.0-windows10.0.17763 -c "$CONFIGURATION"
 }
 
 build_macos() {

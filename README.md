@@ -33,10 +33,11 @@ The Windows installers include the .NET runtime. For macOS packaging details, se
 - **Audio controls** for selecting your microphone and speakers, with acoustic echo cancellation.
 - **PBX and CRM integration** for MikoPBX call history, Caller ID selection, click-to-call and Kommo call logging.
 - **Call reporting** through PBX Gateway. With an updated gateway, Callspire reports operator-initiated hangups and declines for Excel and CSV exports. The gateway calculates wait and talk time from MikoPBX call records.
+- **App updates** are checked through GitHub Releases. Callspire verifies the GitHub SHA-256 digest before running a Windows installer.
 
 ## Development
 
-The application uses .NET 8 for shared telephony and application logic. Windows uses WPF and WebView2. macOS uses SwiftUI and WKWebView, with a .NET sidecar for telephony.
+Windows uses .NET 10 LTS, WPF and WebView2. macOS uses SwiftUI and WKWebView, with a .NET 8 sidecar for macOS 12 compatibility. Both platforms use SIPSorcery 10.0.21.
 
 | Project | Role |
 | --- | --- |
@@ -46,14 +47,14 @@ The application uses .NET 8 for shared telephony and application logic. Windows 
 | [Callspire.Mac](Callspire.Mac/) and [Callspire.Service](Callspire.Service/) | macOS desktop app and telephony sidecar |
 | [WebRtcClient](WebRtcClient/) | Shared WebRTC engine |
 
-**Windows** requires the .NET 8 SDK and WebView2 Runtime.
+**Windows** requires the .NET 10 SDK and WebView2 Runtime.
 
 ```powershell
 .\build.ps1 -Target windows
 .\build.ps1 -Target windows -Publish
 ```
 
-**macOS** requires the .NET 8 SDK, Xcode 15 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+**macOS** requires the .NET 10 SDK, Xcode 15 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
 ./build.sh macos --publish

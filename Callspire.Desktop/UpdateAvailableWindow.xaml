@@ -178,41 +178,6 @@
                         </Button.Style>
                     </Button>
 
-                    <Button Grid.Column="2" Name="ServerUpdateButton"
-                           Content="From update server"
-                           Background="{DynamicResource BackgroundDarkBrush}"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           BorderThickness="0"
-                           Padding="16,8"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Cursor="Hand"
-                           Click="ServerUpdateButton_Click"
-                           Margin="0,0,8,0"
-                           MinWidth="150"
-                           Visibility="Collapsed">
-                        <Button.Style>
-                            <Style TargetType="Button">
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border Background="{TemplateBinding Background}"
-                                                    CornerRadius="4"
-                                                    SnapsToDevicePixels="True">
-                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    
                     <Button Grid.Column="3" Name="GitHubUpdateButton"
                            Content="From GitHub"
                            Background="{DynamicResource AccentBlueBrush}"

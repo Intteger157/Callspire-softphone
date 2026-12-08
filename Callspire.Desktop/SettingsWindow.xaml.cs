@@ -2528,8 +2528,8 @@ namespace Softphone
                         var mode = ThemeService.ParseMode(settings?.ThemeMode);
                         ThemeModeComboBox.SelectedIndex = mode switch
                         {
-                            ThemeMode.Dark => 1,
-                            ThemeMode.Light => 2,
+                            Softphone.ThemeMode.Dark => 1,
+                            Softphone.ThemeMode.Light => 2,
                             _ => 0
                         };
                     }
@@ -2751,7 +2751,7 @@ namespace Softphone
                 
                 MainWindow.Log("[SettingsWindow] Manual update check initiated");
                 
-                var updateBundle = await UpdateService.CheckAllSourcesAsync(forceCheck: true);
+                var updateBundle = await UpdateService.CheckGitHubAsync(forceCheck: true);
                 string currentVersion = UpdateService.GetCurrentVersion();
 
                 if (updateBundle.HasUpgrade(currentVersion))
