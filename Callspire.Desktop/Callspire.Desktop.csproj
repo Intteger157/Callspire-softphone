@@ -55,8 +55,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<!-- Windows publish: Windows ffmpeg only -->
-		<Content Include="..\tools\Windows\**\*" Link="tools\Windows\%(RecursiveDir)%(Filename)%(Extension)">
+		<!-- Local builds can use FFmpeg. The installer stages its own architecture-specific binary. -->
+		<Content Include="..\tools\Windows\**\ffmpeg.exe" Link="tools\Windows\%(RecursiveDir)%(Filename)%(Extension)">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
 			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>

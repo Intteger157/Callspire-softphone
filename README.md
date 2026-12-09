@@ -24,7 +24,7 @@ Open the [latest release](https://github.com/Intteger157/Callspire-softphone/rel
 | macOS 12+ · Apple silicon | `Callspire-<version>-macos-arm64-unsigned.zip` or `.dmg` | Copy `Callspire.app` to Applications before launching. |
 | macOS 12+ · Intel | `Callspire-<version>-macos-x64-unsigned.zip` or `.dmg` | Copy `Callspire.app` to Applications before launching. |
 
-The Windows installers include the .NET runtime. For macOS packaging details, see the [macOS guide](Callspire.Mac/README.md).
+The Windows installers include the .NET runtime. The FFmpeg option is selected by default for mixing SIP recordings and converting call recordings. Clear it to skip installing FFmpeg. Without an existing FFmpeg installation, calls still work and recordings may remain in PCM or WebM. For macOS packaging details, see the [macOS guide](Callspire.Mac/README.md).
 
 ## Features
 

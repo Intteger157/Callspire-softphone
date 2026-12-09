@@ -25,11 +25,7 @@ UninstallDisplayIcon={app}\Callspire.exe
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-
-[Files]
-Source: "..\publish\windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#include "Callspire-payload.iss"
 
 [Icons]
 Name: "{group}\Callspire"; Filename: "{app}\Callspire.exe"

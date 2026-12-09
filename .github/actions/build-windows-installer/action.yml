@@ -1,0 +1,75 @@
+name: Build Windows installer
+description: Package Callspire and the optional FFmpeg component with Inno Setup
+inputs:
+  architecture:
+    description: Windows architecture (x64 or arm64)
+    required: true
+  version:
+    description: Installer version, defaults to AppVersion from Directory.Build.props
+    required: false
+outputs:
+  setup:
+    description: Path to the installer executable
+    value: ${{ steps.package.outputs.setup }}
+runs:
+  using: composite
+  steps:
+    - name: Stage optional FFmpeg
+      shell: pwsh
+      env:
+        ARCHITECTURE: ${{ inputs.architecture }}
+      run: |
+        $url = switch ($env:ARCHITECTURE) {
+          x64 { 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' }
+          arm64 { 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-winarm64-gpl.zip' }
+          default { throw "Unsupported Windows architecture: $env:ARCHITECTURE" }
+        }
+        $zip = Join-Path $env:RUNNER_TEMP "ffmpeg-$env:ARCHITECTURE.zip"
+        Invoke-WebRequest -Uri $url -OutFile $zip
+        .\installer\Stage-Ffmpeg.ps1 -ArchivePath $zip -OutputDirectory publish/ffmpeg
+
+    - name: Build native AEC
+      shell: pwsh
+      continue-on-error: true
+      env:
+        ARCHITECTURE: ${{ inputs.architecture }}
+      run: |
+        $buildDir = if ($env:ARCHITECTURE -eq 'arm64') { 'native-aec/build-arm64' } else { 'native-aec/build' }
+        git clone --depth 1 https://gitlab.xiph.org/xiph/speexdsp.git native-aec/speexdsp
+        cmake -S native-aec -B $buildDir -G 'Visual Studio 17 2022' -A $env:ARCHITECTURE
+        cmake --build $buildDir --config Release
+        if (-not (Test-Path "$buildDir/Release/webrtc_apm.dll")) {
+          Write-Warning 'webrtc_apm.dll was not produced. The installer will omit native AEC.'
+        }
+
+    - name: Publish self-contained desktop application
+      shell: pwsh
+      env:
+        ARCHITECTURE: ${{ inputs.architecture }}
+      run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net10.0-windows10.0.17763 -c Release -r win-$env:ARCHITECTURE --self-contained true -p:PublishSingleFile=false -o publish/windows
+
+    - name: Compile setup.exe
+      id: package
+      shell: pwsh
+      env:
+        ARCHITECTURE: ${{ inputs.architecture }}
+        INSTALLER_VERSION: ${{ inputs.version }}
+      run: |
+        $version = $env:INSTALLER_VERSION -replace '^v', ''
+        if (-not $version) {
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.AppVersion
+        }
+        if (-not $version) { throw 'Installer version was not set' }
+
+        $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+        if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found' }
+
+        $script = if ($env:ARCHITECTURE -eq 'arm64') { 'Callspire-arm64.iss' } else { 'Callspire.iss' }
+        & $iscc "/DMyAppVersion=$version" '/DFfmpegSourceDir=..\publish\ffmpeg' "installer\$script"
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed ($LASTEXITCODE)" }
+
+        $setup = "Callspire-$version-win-$env:ARCHITECTURE-setup.exe"
+        $sizeMiB = [math]::Round((Get-Item -LiteralPath $setup).Length / 1MB, 1)
+        Write-Host "Created $setup ($sizeMiB MiB)"
+        "setup=$setup" >> $env:GITHUB_OUTPUT

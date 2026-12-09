@@ -19,53 +19,51 @@ env:
 
 jobs:
 
-  # ─── Windows Desktop (x64) ───────────────────────────────────────────────
-  build-windows-x64:
-    name: Windows x64
+  # ─── Windows Desktop ────────────────────────────────────────────────────
+  build-windows:
+    name: Windows ${{ matrix.label }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            label: x64
+          - arch: arm64
+            label: ARM64
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET 8
+      - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
           global-json-file: global.json
 
       - name: Publish
-        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net10.0-windows10.0.17763 -c Release -r win-x64 --no-self-contained -o publish/windows
+        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net10.0-windows10.0.17763 -c Release -r win-${{ matrix.arch }} --no-self-contained -o publish/windows-app
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: callspire-windows-x64
-          path: publish/windows
+          name: callspire-windows-${{ matrix.arch }}
+          path: publish/windows-app
           retention-days: 30
 
-  # ─── Windows Desktop (ARM64) ───────────────────────────────────────────
-  build-windows-arm64:
-    name: Windows ARM64
-    runs-on: windows-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Build Windows installer
+        id: installer
+        uses: ./.github/actions/build-windows-installer
         with:
-          dotnet-version: '10.0.x'
-          global-json-file: global.json
+          architecture: ${{ matrix.arch }}
 
-      - name: Publish
-        run: dotnet publish Callspire.Desktop/Callspire.Desktop.csproj -f net10.0-windows10.0.17763 -c Release -r win-arm64 --no-self-contained -o publish/windows-arm64
-
-      - name: Upload Windows artifact
+      - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: callspire-windows-arm64
-          path: publish/windows-arm64
+          name: callspire-windows-${{ matrix.arch }}-setup
+          path: ${{ steps.installer.outputs.setup }}
           retention-days: 30
+          if-no-files-found: error
 
   # ─── macOS app (Apple Silicon) ─────────────────────────────────────────
   build-macos-arm64:
