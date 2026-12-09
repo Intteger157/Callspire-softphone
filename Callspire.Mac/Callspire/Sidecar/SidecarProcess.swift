@@ -53,11 +53,16 @@ final class SidecarProcess {
 
     static func locateServiceExecutable() throws -> URL {
         let bundle = Bundle.main.bundleURL
+        #if arch(arm64)
+        let debugRuntime = "osx-arm64"
+        #else
+        let debugRuntime = "osx-x64"
+        #endif
         let candidates = [
             bundle.appendingPathComponent("Contents/MacOS/Service/Callspire.Service"),
             bundle.appendingPathComponent("Contents/Resources/Service/Callspire.Service"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("Callspire.Service/bin/Debug/net8.0/Callspire.Service"),
+                .appendingPathComponent("Callspire.Service/bin/Debug/net10.0/\(debugRuntime)/Callspire.Service"),
         ]
         for url in candidates where FileManager.default.fileExists(atPath: url.path) {
             if !FileManager.default.isExecutableFile(atPath: url.path) {

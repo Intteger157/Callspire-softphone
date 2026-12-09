@@ -31,7 +31,9 @@ open Callspire.Mac/Callspire.xcodeproj
 Callspire.Mac/Scripts/package-dmg.sh --arch arm64
 ```
 
-The published sidecar is copied into `Callspire.app/Contents/MacOS/Service/` by the Xcode post-build script.
+The Xcode post-build script copies the self-contained .NET 10 sidecar into `Callspire.app/Contents/MacOS/Service/`. Both Apple Silicon and Intel packages include the runtime.
+
+The app's deployment target is macOS 12. Microsoft's current .NET 10 support starts at macOS 15. See the [.NET 10 supported OS list](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md).
 
 ## CI (GitHub Actions)
 

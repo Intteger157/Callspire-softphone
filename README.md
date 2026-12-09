@@ -37,7 +37,7 @@ The Windows installers include the .NET runtime. The FFmpeg option is selected b
 
 ## Development
 
-Windows uses .NET 10 LTS, WPF and WebView2. macOS uses SwiftUI and WKWebView, with a .NET 8 sidecar for macOS 12 compatibility. Both platforms use SIPSorcery 10.0.21.
+Windows uses .NET 10 LTS, WPF and WebView2. macOS uses SwiftUI and WKWebView. Both macOS packages include the self-contained .NET 10 LTS telephony service. Both platforms use SIPSorcery 10.0.21.
 
 | Project | Role |
 | --- | --- |
