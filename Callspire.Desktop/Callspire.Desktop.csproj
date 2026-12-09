@@ -29,6 +29,7 @@
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2849.39" />
 		<PackageReference Include="FluentIcons.Wpf" Version="2.1.341" />
 		<PackageReference Include="NAudio" Version="2.2.1" />
+		<PackageReference Include="Markdig" Version="1.6.0" />
 	</ItemGroup>
 
 	<ItemGroup>

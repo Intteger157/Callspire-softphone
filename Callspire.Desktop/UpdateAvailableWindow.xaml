@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
-        Title="Update Available" Height="400" Width="640"
+        Title="Update Available" Height="480" Width="640"
         WindowStyle="None" 
         AllowsTransparency="False"
         Background="Transparent"
@@ -11,7 +11,7 @@
     
     <Grid SnapsToDevicePixels="True" UseLayoutRounding="True">
         <Border x:Name="WindowSurface"
-                Background="{DynamicResource BackgroundDarkBrush}" 
+                Background="{DynamicResource BackgroundDarkBrush}"
                 CornerRadius="8" 
                 ClipToBounds="True">
             <Grid>
@@ -50,71 +50,107 @@
                 </Grid>
             </Border>
 
-            <!-- Content (wheel scroll, no visible scrollbars) -->
-            <ScrollViewer Grid.Row="1"
-                          Name="ContentScrollViewer"
-                          VerticalScrollBarVisibility="Hidden"
-                          HorizontalScrollBarVisibility="Disabled"
-                          PanningMode="VerticalOnly"
-                          Margin="24">
-                <StackPanel>
+            <Grid Grid.Row="1" Margin="24,18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0">
                     <TextBlock Name="UpdateMessageTextBlock"
                               Text="A new version is available!"
                               FontSize="16"
                               FontWeight="SemiBold"
                               Foreground="{DynamicResource TextPrimaryBrush}"
-                              Margin="0,0,0,16"
+                              Margin="0,0,0,8"
                               TextWrapping="Wrap"/>
-                    
-                    <TextBlock Name="CurrentVersionTextBlock"
-                              FontSize="13"
-                              Foreground="{DynamicResource TextSecondaryBrush}"
-                              Margin="0,0,0,4"/>
-                    
-                    <TextBlock Name="LatestVersionTextBlock"
-                              FontSize="13"
-                              Foreground="{DynamicResource TextSecondaryBrush}"
-                              Margin="0,0,0,12"/>
-                    
+
+                    <WrapPanel Margin="0,0,0,12">
+                        <TextBlock Name="CurrentVersionTextBlock"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,18,0"/>
+                        <TextBlock Name="LatestVersionTextBlock"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </WrapPanel>
+
                     <!-- Admin Warning -->
                     <Border Background="#33F23F42"
                             CornerRadius="4"
                             Padding="12,8"
-                            Margin="0,0,0,16">
+                            Margin="0,0,0,12">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="⚠" 
                                       FontSize="16"
-                                      Foreground="{DynamicResource AccentRedBrush}"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       VerticalAlignment="Center"
                                       Margin="0,0,8,0"/>
                             <TextBlock Text="Administrator rights may be required for update installation."
                                       FontSize="12"
                                       FontWeight="SemiBold"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       TextWrapping="Wrap"
                                       VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>
                     
-                    <TextBlock Name="ReleaseNotesTextBlock"
-                              Text="Release notes:"
+                    <TextBlock Text="Release notes"
                               FontSize="13"
                               FontWeight="SemiBold"
                               Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     
-                    <Border Background="{DynamicResource BackgroundMediumBrush}"
-                            CornerRadius="6"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            Padding="12">
-                        <TextBlock Name="ReleaseNotesContentTextBlock"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                  TextWrapping="Wrap"/>
-                    </Border>
                 </StackPanel>
-            </ScrollViewer>
+                <Border Grid.Row="1"
+                        Background="{DynamicResource BackgroundMediumBrush}"
+                        CornerRadius="6"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1" Padding="12,8">
+                    <RichTextBox x:Name="ReleaseNotesViewer"
+                                 AutomationProperties.Name="Release notes"
+                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                 FontFamily="Segoe UI, Segoe UI Emoji" FontSize="13"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 IsReadOnly="True" IsDocumentEnabled="True"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <RichTextBox.Resources>
+                            <Style TargetType="ScrollBar">
+                                <Style.Triggers>
+                                    <Trigger Property="Orientation" Value="Vertical">
+                                        <Setter Property="Width" Value="9"/>
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ScrollBar">
+                                                    <Grid Background="{TemplateBinding Background}">
+                                                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                                            <Track.DecreaseRepeatButton>
+                                                                <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
+                                                            </Track.DecreaseRepeatButton>
+                                                            <Track.Thumb>
+                                                                <Thumb>
+                                                                    <Thumb.Template>
+                                                                        <ControlTemplate TargetType="Thumb">
+                                                                            <Border Margin="2,1" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" Opacity="0.55"/>
+                                                                        </ControlTemplate>
+                                                                    </Thumb.Template>
+                                                                </Thumb>
+                                                            </Track.Thumb>
+                                                            <Track.IncreaseRepeatButton>
+                                                                <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
+                                                            </Track.IncreaseRepeatButton>
+                                                        </Track>
+                                                    </Grid>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </RichTextBox.Resources>
+                    </RichTextBox>
+                </Border>
+            </Grid>
 
             <!-- Download progress (fixed area so it's always visible while downloading) -->
             <StackPanel Grid.Row="2" Name="DownloadProgressPanel" Visibility="Collapsed" Margin="24,0,24,12">
@@ -179,7 +215,7 @@
                     </Button>
 
                     <Button Grid.Column="3" Name="GitHubUpdateButton"
-                           Content="From GitHub"
+                           Content="Download"
                            Background="{DynamicResource AccentBlueBrush}"
                            Foreground="White"
                            BorderThickness="0"
@@ -214,7 +250,7 @@
 
                     <!-- Hidden: used during download (Stop / Start) -->
                     <Button Grid.Column="4" Name="UpdateButton"
-                           Content="Update Now"
+                           Content="Download"
                            Background="{DynamicResource AccentBlueBrush}"
                            Foreground="White"
                            BorderThickness="0"

@@ -130,8 +130,15 @@ namespace Softphone
                 string latestVersion = display.Version.TrimStart('v', 'V');
                 LatestVersionTextBlock.Text = $"Latest version: {latestVersion}";
 
-                ReleaseNotesContentTextBlock.Text = string.IsNullOrWhiteSpace(display.Notes)
-                    ? "No release notes available." : display.Notes;
+                try
+                {
+                    ReleaseNotesViewer.Document = ReleaseNotesDocument.Create(display.Notes);
+                }
+                catch (Exception ex)
+                {
+                    MainWindow.Log($"[UpdateAvailableWindow] Could not format release notes: {ex.Message}");
+                    ReleaseNotesViewer.Document = ReleaseNotesDocument.CreatePlainText(display.Notes ?? "");
+                }
 
                 UpdateMessageTextBlock.Text = _isMandatory
                     ? "A mandatory update is available!"
@@ -345,7 +352,7 @@ namespace Softphone
             ConfigureSourceButtons();
             UpdateButton.Visibility = Visibility.Collapsed;
             UpdateButton.IsEnabled = true;
-            UpdateButton.Content = "Update Now";
+            UpdateButton.Content = "Download";
         }
 
 
@@ -362,7 +369,7 @@ namespace Softphone
                         MessageBoxImage.Warning,
                         this);
                     _readyToInstall = false;
-                    UpdateButton.Content = "Update Now";
+                    UpdateButton.Content = "Download";
                     return;
                 }
 
