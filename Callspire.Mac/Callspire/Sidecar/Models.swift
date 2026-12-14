@@ -174,6 +174,7 @@ struct CallWindowInfo: Codable {
     var windowTitle: String = ""
     var callStartTime: Date = Date()
     var isOriginateCall: Bool = false
+    var kommoLeadId: Int64?
     var state: CallState = CallState()
 }
 
@@ -336,6 +337,11 @@ struct KommoContactLookup: Codable {
     var name: String?
     var contactId: Int64?
     var error: String?
+}
+
+struct ActiveCallKommoContext: Decodable {
+    let contactName: String?
+    let leadName: String?
 }
 
 struct CallAudioDeviceItem: Codable, Identifiable, Hashable {

@@ -15,9 +15,9 @@ namespace Softphone.AppHost
                 return;
             }
 
-            if (TryExtractProvisionRequest(url, out var tokenId, out var proxy))
+            if (ProvisionRedeemService.TryParseLink(url, out var tokenId, out var proxy))
             {
-                _ = HandleProvisionAsync(tokenId!, proxy!);
+                _ = HandleProvisionAsync(tokenId, proxy);
                 return;
             }
 
@@ -38,38 +38,9 @@ namespace Softphone.AppHost
             UiThread.BeginInvoke(() => ViewModel.PhoneNumber = number);
         }
 
-        internal static bool TryExtractProvisionRequest(string url, out string? tokenId, out string? proxy)
-        {
-            tokenId = null;
-            proxy = null;
-            if (string.IsNullOrWhiteSpace(url)) return false;
-            try
-            {
-                var uri = new Uri(url);
-                if (!string.Equals(uri.Scheme, "callspire", StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(uri.Host, "provision", StringComparison.OrdinalIgnoreCase))
-                    return false;
-
-                foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var kv = pair.Split('=', 2);
-                    if (kv.Length != 2) continue;
-                    var key = Uri.UnescapeDataString(kv[0]);
-                    var val = Uri.UnescapeDataString(kv[1]);
-                    if (key == "token") tokenId = val;
-                    else if (key == "proxy") proxy = val;
-                }
-                return !string.IsNullOrEmpty(tokenId) && !string.IsNullOrEmpty(proxy);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         private async Task HandleProvisionAsync(string tokenId, string proxy)
         {
-            Log($"[Controller] provision link (proxy={proxy})");
+            Log("[Controller] provisioning link received");
             UiThread.BeginInvoke(() => _shell?.BringToForeground());
 
             var result = await ProvisionRedeemService.RedeemAsync(tokenId, proxy).ConfigureAwait(false);
@@ -79,7 +50,6 @@ namespace Softphone.AppHost
                 return;
             }
 
-            SaveSettings(result.Settings);
             try { await ReconnectFromSettingsAsync().ConfigureAwait(false); }
             catch (Exception ex) { Log($"[Controller] provision reconnect: {ex.Message}"); }
 

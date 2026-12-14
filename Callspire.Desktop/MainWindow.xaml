@@ -2,16 +2,18 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+        xmlns:local="clr-namespace:Softphone"
         Title="Softphone" Height="780" Width="1250" MinHeight="560" MinWidth="780"
         WindowStyle="None" 
-        AllowsTransparency="False"
-        Background="{DynamicResource BackgroundDarkBrush}"
+        AllowsTransparency="True"
+        Background="Transparent"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
         SnapsToDevicePixels="True"
         UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" ResizeBorderThickness="8,8,8,8" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="8,8,8,8" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     
     <Window.Resources>
@@ -74,14 +76,10 @@
         </Style>
     </Window.Resources>
 
-    <!-- Surface (clipped) + Stroke overlay (does not affect layout), so corners stay rounded and close button can sit flush -->
-    <Grid SnapsToDevicePixels="True" UseLayoutRounding="True" 
-          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-          Margin="0"
-          ClipToBounds="True">
+    <local:RoundedWindowGrid Style="{StaticResource RoundedWindowGridStyle}">
         <Border x:Name="WindowSurface"
                 Background="{DynamicResource BackgroundDarkBrush}"
-                CornerRadius="8"
+                CornerRadius="16"
                 ClipToBounds="False"
                 SnapsToDevicePixels="True"
                 UseLayoutRounding="True"
@@ -108,7 +106,7 @@
                 <Border x:Name="TitleBarBorder"
                         Grid.Row="0"
                         Background="{DynamicResource BackgroundMediumBrush}" 
-                        CornerRadius="8,8,0,0"
+                        CornerRadius="16,16,0,0"
                         ClipToBounds="False"
                         VerticalAlignment="Top"
                         Margin="0"
@@ -170,28 +168,10 @@
                     </TextBlock>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Button Content="─" Width="46"
-                           Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}"
-                           BorderThickness="0" Click="MinimizeButton_Click"
-                           FontSize="16" Cursor="Hand"
-                           VerticalAlignment="Stretch"
-                           WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bg"
-                                        Background="{TemplateBinding Background}"
-                                        SnapsToDevicePixels="True">
-                                    <ContentPresenter HorizontalAlignment="Center"
-                                                      VerticalAlignment="Center"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
+                    <Button Content="─"
+                            Style="{DynamicResource TitleBarButtonStyle}"
+                            Click="MinimizeButton_Click"
+                            WindowChrome.IsHitTestVisibleInChrome="True"/>
                     <!-- Maximize/restore disabled by request -->
                     <Button Content="✕"
                             Click="CloseButton_Click"
@@ -212,7 +192,7 @@
                     <Border x:Name="SidebarBorder"
                        Grid.Column="0" Background="{DynamicResource BackgroundMediumBrush}" 
                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0"
-                       CornerRadius="0,0,0,8" ClipToBounds="True">
+                       CornerRadius="0,0,0,16" ClipToBounds="True">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -220,17 +200,34 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Logo -->
-                        <Border Grid.Row="0" Margin="4,16,4,16" Height="48">
-                            <Border Background="{DynamicResource AccentBlueBrush}" 
-                                   CornerRadius="24" 
-                                   Width="48" Height="48">
-                                <TextBlock Text="S" FontSize="20" FontWeight="Bold" 
-                                          Foreground="White" 
-                                          HorizontalAlignment="Center" 
-                                          VerticalAlignment="Center"/>
-                            </Border>
-                        </Border>
+                        <Button Grid.Row="0" x:Name="ProfileButton" Margin="0,16" Width="48" Height="48"
+                                Background="{DynamicResource AccentBlueBrush}" Cursor="Hand"
+                                ToolTip="Profile and connections" AutomationProperties.Name="Profile and connections"
+                                Click="ProfileButton_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="AvatarSurface" Background="{TemplateBinding Background}"
+                                            CornerRadius="24" BorderThickness="1" BorderBrush="Transparent">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="AvatarSurface" Property="BorderBrush" Value="#80FFFFFF"/>
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="AvatarSurface" Property="BorderBrush" Value="White"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <Grid>
+                                <TextBlock x:Name="ProfileInitials" Text="S" FontSize="17" FontWeight="SemiBold" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Border x:Name="ProfileStatusDot" Width="13" Height="13" CornerRadius="7" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                        BorderThickness="2" BorderBrush="{DynamicResource BackgroundMediumBrush}"
+                                        Background="{DynamicResource TextSecondaryBrush}"/>
+                            </Grid>
+                        </Button>
 
                         <!-- Navigation Buttons -->
                         <StackPanel Grid.Row="1">
@@ -271,197 +268,31 @@
 
                     <!-- Content Area -->
                     <Grid Grid.Column="1" Background="{DynamicResource BackgroundDarkBrush}">
-                        <!-- Dialer View -->
-                    <Grid Name="DialerView" Visibility="Visible" 
-                          HorizontalAlignment="Center" VerticalAlignment="Center" 
-                          MaxWidth="400" MinWidth="280">
+                    <Grid x:Name="DialerWorkspace" ClipToBounds="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition x:Name="InlineCallColumn" Width="0"/>
+                        </Grid.ColumnDefinitions>
+                    <Grid Name="DialerView" Visibility="Visible"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                          MaxWidth="328" MinWidth="280">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="DialerSlide"/>
+                        </Grid.RenderTransform>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Status -->
-                        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-                            <Border HorizontalAlignment="Center">
-                            <StackPanel HorizontalAlignment="Left">
-                            <!-- Status indicators: shared label column + left-aligned rows -->
-                            <StackPanel Name="StatusPanel"
-                                       HorizontalAlignment="Left"
-                                       Orientation="Vertical"
-                                       Grid.IsSharedSizeScope="True">
-                                <!-- Main connection status -->
-                                <Grid Margin="0,0,0,4" VerticalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="ConnectionStatusLabelCol"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0"
-                                              Name="MainConnectionStatusLabelTextBlock"
-                                              Text="PBX:"
-                                              FontSize="12"
-                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                              FontWeight="SemiBold"
-                                              VerticalAlignment="Center"
-                                              HorizontalAlignment="Left"
-                                              TextAlignment="Left"
-                                              TextTrimming="CharacterEllipsis"
-                                              Margin="0,0,8,0"/>
-                                    <Border Grid.Column="1"
-                                           Name="MainStatusIndicator"
-                                           Width="8" Height="8"
-                                           CornerRadius="4"
-                                           Background="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,4,0"/>
-                                    <TextBlock Grid.Column="2"
-                                              Name="MainStatusTextBlock"
-                                              Text="Not connected"
-                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                              FontSize="12"
-                                              VerticalAlignment="Center"
-                                              TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="3"
-                                            Name="MainRefreshButton"
-                                            Width="20" Height="20"
-                                            Margin="4,0,0,0"
-                                            VerticalAlignment="Center"
-                                            ToolTip="Reconnect main connection"
-                                            Click="MainRefreshButton_Click"
-                                            Style="{StaticResource StatusRefreshButtonStyle}">
-                                        <Viewbox Width="12" Height="12" Stretch="Uniform">
-                                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-                                        </Viewbox>
-                                    </Button>
-                                </Grid>
-                                
-                                <!-- Secondary connection status -->
-                                <Grid Name="SecondaryStatusPanel"
-                                      Margin="0,0,0,4"
-                                      VerticalAlignment="Center"
-                                      Visibility="Collapsed">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="ConnectionStatusLabelCol"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0"
-                                              Name="SecondaryConnectionStatusLabelTextBlock"
-                                              Text="SIP:"
-                                              FontSize="12"
-                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                              FontWeight="SemiBold"
-                                              VerticalAlignment="Center"
-                                              HorizontalAlignment="Left"
-                                              TextAlignment="Left"
-                                              TextTrimming="CharacterEllipsis"
-                                              Margin="0,0,8,0"/>
-                                    <Border Grid.Column="1"
-                                           Name="SecondaryStatusIndicator"
-                                           Width="8" Height="8"
-                                           CornerRadius="4"
-                                           Background="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,4,0"/>
-                                    <TextBlock Grid.Column="2"
-                                              Name="SecondaryStatusTextBlock"
-                                              Text="Not connected"
-                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                              FontSize="12"
-                                              VerticalAlignment="Center"
-                                              TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="3"
-                                            Name="SecondaryRefreshButton"
-                                            Width="20" Height="20"
-                                            Margin="4,0,0,0"
-                                            VerticalAlignment="Center"
-                                            ToolTip="Reconnect secondary connection"
-                                            Click="SecondaryRefreshButton_Click"
-                                            Style="{StaticResource StatusRefreshButtonStyle}">
-                                        <Viewbox Width="12" Height="12" Stretch="Uniform">
-                                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-                                        </Viewbox>
-                                    </Button>
-                                </Grid>
-                                
-                                <!-- AmoCRM integration status -->
-                                <Grid Name="AmoCrmStatusPanel"
-                                      VerticalAlignment="Center"
-                                      Visibility="Collapsed">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="ConnectionStatusLabelCol"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0"
-                                              Text="AmoCRM:"
-                                              FontSize="12"
-                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                              FontWeight="SemiBold"
-                                              VerticalAlignment="Center"
-                                              HorizontalAlignment="Left"
-                                              TextAlignment="Left"
-                                              Margin="0,0,8,0"/>
-                                    <Border Grid.Column="1"
-                                           Name="AmoCrmStatusIndicator"
-                                           Width="8" Height="8"
-                                           CornerRadius="4"
-                                           Background="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,4,0"/>
-                                    <TextBlock Grid.Column="2"
-                                              Name="AmoCrmStatusTextBlock"
-                                              Text="Not connected"
-                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                              FontSize="12"
-                                              VerticalAlignment="Center"
-                                              TextTrimming="CharacterEllipsis"/>
-                                </Grid>
-                            </StackPanel>
-                            </StackPanel>
-                            </Border>
-
-                            <!-- SIP auth-failure warning banner (shown when MikoPBX
-                                 reports recent rejected REGISTER attempts for this
-                                 extension — early warning before Fail2Ban bans us). -->
-                            <Border Name="SipAuthFailureBanner"
-                                    Background="#3c1f12"
-                                    BorderBrush="#b0532f"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="10,6"
-                                    Margin="0,8,0,0"
-                                    Visibility="Collapsed">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#x26A0;"
-                                               Foreground="#ffc16b"
-                                               FontSize="14"
-                                               Margin="0,0,8,0"
-                                               VerticalAlignment="Center"/>
-                                    <TextBlock Name="SipAuthFailureBannerText"
-                                               Text=""
-                                               Foreground="#ffd9b0"
-                                               FontSize="12"
-                                               TextWrapping="Wrap"
-                                               VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
                         <!-- Phone Number Input with Backspace -->
-                        <Grid Grid.Row="1" Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="48"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="48"/>
                             </Grid.ColumnDefinitions>
                             
-                            <TextBox Grid.Column="0" Grid.ColumnSpan="2"
+                            <TextBox Grid.Column="1"
                                      Name="PhoneNumberTextBox"
                                      Text="Enter the number"
                                      FontSize="28"
@@ -472,30 +303,28 @@
                                      HorizontalContentAlignment="Center"
                                      VerticalContentAlignment="Center"
                                      TextAlignment="Center"
-                                     CaretBrush="{DynamicResource AccentBlueBrush}"
+                                     CaretBrush="{DynamicResource AccentTextBrush}"
                                      GotFocus="PhoneNumberTextBox_GotFocus"
                                      LostFocus="PhoneNumberTextBox_LostFocus"
                                      KeyDown="PhoneNumberTextBox_KeyDown"
                                      TextChanged="PhoneNumberTextBox_TextChanged"/>
                             
-                            <Button Grid.Column="1" Name="BackspaceButton"
+                            <Button Grid.Column="2" Name="BackspaceButton"
                                    Style="{DynamicResource BackspaceButtonStyle}" 
                                    Click="BackspaceButton_Click"
-                                   Margin="8,0,0,0"
                                    VerticalAlignment="Center">
                                 <ic:SymbolIcon Symbol="Backspace" Width="20" Height="20" IconVariant="Regular"/>
                             </Button>
                             
-                            <!-- Blue underline extending under both TextBox and Button -->
-                            <Border Grid.Column="0" Grid.ColumnSpan="2"
+                            <Border Grid.ColumnSpan="3"
                                     BorderThickness="0,0,0,2"
-                                    BorderBrush="{DynamicResource AccentBlueBrush}"
+                                    BorderBrush="{DynamicResource AccentTextBrush}"
                                     VerticalAlignment="Bottom"
-                                    Margin="0,0,0,0"/>
+                                    IsHitTestVisible="False"/>
                         </Grid>
 
                         <!-- Numpad and Call Buttons (separate grids for independence) -->
-                        <StackPanel Grid.Row="2" 
+                        <StackPanel Grid.Row="1"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Top">
 
@@ -504,7 +333,7 @@
                                         Visibility="Collapsed"
                                         HorizontalAlignment="Center"
                                         Margin="0,0,0,10">
-                                <TextBlock Text="Caller ID"
+                                <TextBlock Text="Outbound phone number"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                            FontSize="11"
                                            HorizontalAlignment="Center"
@@ -516,7 +345,8 @@
                                           Height="34"
                                           FontSize="14"
                                           FontWeight="Normal"
-                                          ToolTip="Select outbound Caller ID"/>
+                                          AutomationProperties.Name="Outbound phone number"
+                                          ToolTip="Select outbound phone number"/>
                             </StackPanel>
                             
                             <!-- Numpad buttons grid (independent) -->
@@ -676,151 +506,502 @@
                         </StackPanel>
                     </Grid>
 
+                        <Border x:Name="InlineCallCard"
+                                Grid.Column="1"
+                                Visibility="Collapsed"
+                                MaxWidth="560"
+                                MaxHeight="460"
+                                Margin="4,16,18,16"
+                                CornerRadius="16"
+                                Background="{DynamicResource InlineCallSurfaceBrush}"
+                                BorderBrush="{DynamicResource InlineCallRimBrush}"
+                                BorderThickness="1">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="InlineCallSlide"/>
+                            </Border.RenderTransform>
+                            <Grid>
+                                <Border CornerRadius="15" IsHitTestVisible="False" Background="{DynamicResource InlineCallVerticalShadowBrush}"/>
+                                <Border CornerRadius="15" IsHitTestVisible="False" Background="{DynamicResource InlineCallSideShadowBrush}"/>
+                                <ScrollViewer x:Name="InlineCallHost" VerticalAlignment="Center" Margin="18,16"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              HorizontalContentAlignment="Stretch"/>
+                                <StackPanel x:Name="BrowserCallStatus" Visibility="Collapsed" MaxWidth="440"
+                                            Margin="24" VerticalAlignment="Center"
+                                            PreviewKeyDown="BrowserCallerIdPicker_PreviewKeyDown">
+                                    <Border Width="42" Height="42" CornerRadius="21" HorizontalAlignment="Left"
+                                            Background="{DynamicResource BackgroundLightBrush}" Margin="0,0,0,12">
+                                        <ic:SymbolIcon x:Name="BrowserCallStatusIcon" Symbol="Call" Width="21" Height="21"
+                                                       Foreground="{DynamicResource AccentTextBrush}"/>
+                                    </Border>
+                                    <TextBlock x:Name="BrowserCallStatusTitle" Text="Connecting to the PBX" FontSize="20"
+                                               FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="BrowserCallStatusNumber" FontWeight="SemiBold" FontSize="14" Margin="0,5,0,0"/>
+                                    <TextBlock x:Name="BrowserCallStatusDetail" FontSize="13" Margin="0,8,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                                        <Button x:Name="BrowserCallStatusDismiss" Content="Cancel" MinWidth="72" Height="34"
+                                                Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource BackgroundLightBrush}"
+                                                Click="BrowserCallStatusDismiss_Click"/>
+                                        <Button x:Name="BrowserCallStatusAction" Visibility="Collapsed" MinWidth="86" Height="34"
+                                                Margin="8,0,0,0" Style="{DynamicResource ModernButtonStyle}"
+                                                Background="{DynamicResource AccentBlueBrush}" Foreground="White"
+                                                Click="BrowserCallStatusAction_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Grid x:Name="BrowserCallerIdPicker" Visibility="Collapsed" MaxWidth="440" Margin="22,20" VerticalAlignment="Center"
+                                      KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="BrowserCallerIdPicker_PreviewKeyDown">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*" MaxHeight="320"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Margin="0,0,0,14">
+                                        <TextBlock Text="Choose caller ID" FontSize="20" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="BrowserCallDestination" FontSize="14" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"
+                                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    </StackPanel>
+                                    <ListBox x:Name="BrowserCallerIdList" Grid.Row="1" SelectionMode="Single"
+                                             Background="Transparent" BorderThickness="0" Padding="0"
+                                             VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
+                                             AutomationProperties.Name="Outgoing caller IDs"
+                                             PreviewMouseWheel="BrowserCallerIdList_PreviewMouseWheel"
+                                             PreviewMouseDown="BrowserCallerIdList_StopWheelScroll"
+                                             PreviewKeyDown="BrowserCallerIdList_StopWheelScroll"
+                                             SelectionChanged="BrowserCallerIdList_SelectionChanged">
+                                        <ListBox.Template>
+                                            <ControlTemplate TargetType="ListBox">
+                                                <ScrollViewer x:Name="CallerIdScrollHost" Focusable="False"
+                                                              CanContentScroll="True" HorizontalScrollBarVisibility="Disabled"
+                                                              VerticalScrollBarVisibility="Auto">
+                                                    <ItemsPresenter/>
+                                                </ScrollViewer>
+                                            </ControlTemplate>
+                                        </ListBox.Template>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                <Setter Property="Margin" Value="0,0,0,4"/>
+                                                <Setter Property="AutomationProperties.Name" Value="{Binding PickerName}"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="RouteSurface" CornerRadius="8" Padding="10,5" MinHeight="44"
+                                                                    Background="{DynamicResource PopupBackgroundBrush}"
+                                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="21"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Border x:Name="RouteRadio" Width="13" Height="13" CornerRadius="7"
+                                                                            HorizontalAlignment="Left" BorderThickness="1.5"
+                                                                            BorderBrush="{DynamicResource TextSecondaryBrush}">
+                                                                        <Ellipse x:Name="RouteRadioDot" Width="6" Height="6"
+                                                                                 Visibility="Hidden" Fill="{DynamicResource AccentBlueBrush}"/>
+                                                                    </Border>
+                                                                    <ContentPresenter Grid.Column="1"/>
+                                                                </Grid>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="RouteSurface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsSelected" Value="True">
+                                                                    <Setter TargetName="RouteSurface" Property="Background" Value="{DynamicResource CallerIdSelectedBrush}"/>
+                                                                    <Setter TargetName="RouteSurface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                                    <Setter TargetName="RouteRadio" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                                    <Setter TargetName="RouteRadioDot" Property="Visibility" Value="Visible"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                    <Setter TargetName="RouteSurface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding PickerName}" FontSize="13" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding PickerDetail}" FontSize="11" Margin="0,1,0,0"
+                                                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="BrowserCallerIdError" Visibility="Collapsed" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource ConnectionAttentionBrush}" FontSize="12"
+                                                   TextWrapping="Wrap" Margin="0,0,10,0"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <Button x:Name="BrowserCallerIdCancel" Content="Cancel" MinWidth="72" Height="34"
+                                                    Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource BackgroundLightBrush}"
+                                                    Click="BrowserCallerIdCancel_Click"/>
+                                            <Button x:Name="BrowserCallerIdCall" MinWidth="86" Height="34" Margin="8,0,0,0"
+                                                    Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource AccentBlueBrush}"
+                                                    Foreground="White" Click="BrowserCallerIdCall_Click" AutomationProperties.Name="Call">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ic:SymbolIcon Symbol="Call" Width="14" Height="14" Foreground="White" Margin="0,0,7,0"/>
+                                                    <TextBlock Text="Call" Foreground="White"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
                     <!-- History View -->
-                    <Grid Name="HistoryView" Visibility="Collapsed" Margin="24">
+                    <Grid Name="HistoryView" Visibility="Collapsed" Margin="24,22,24,24"
+                          PreviewKeyDown="HistoryView_PreviewKeyDown">
+                        <Grid.Resources>
+                            <Style x:Key="HistoryActionButton" TargetType="Button">
+                                <Setter Property="Background" Value="{DynamicResource BackgroundLightBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                    <Setter TargetName="Surface" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter TargetName="Surface" Property="Opacity" Value="0.45"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                            <Style x:Key="HistoryColumnHeading" TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                <Setter Property="FontSize" Value="12"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </Style>
+                            <Style x:Key="HistoryVerticalScrollBar" TargetType="ScrollBar">
+                                <Setter Property="Width" Value="14"/>
+                                <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ScrollBar">
+                                            <Track x:Name="PART_Track" IsDirectionReversed="True" Focusable="False">
+                                                <Track.DecreaseRepeatButton>
+                                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
+                                                </Track.DecreaseRepeatButton>
+                                                <Track.Thumb>
+                                                    <Thumb>
+                                                        <Thumb.Template>
+                                                            <ControlTemplate TargetType="Thumb">
+                                                                <Border x:Name="Handle" Background="{DynamicResource BorderBrush}"
+                                                                        CornerRadius="3" Margin="4,0"/>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Handle" Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+                                                                    </Trigger>
+                                                                    <Trigger Property="IsDragging" Value="True">
+                                                                        <Setter TargetName="Handle" Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Thumb.Template>
+                                                    </Thumb>
+                                                </Track.Thumb>
+                                                <Track.IncreaseRepeatButton>
+                                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
+                                                </Track.IncreaseRepeatButton>
+                                            </Track>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                            <Style x:Key="HistoryCallerMenu" TargetType="ContextMenu">
+                                <Setter Property="Background" Value="{DynamicResource PopupBackgroundBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                <Setter Property="MinWidth" Value="230"/>
+                                <Setter Property="MaxWidth" Value="330"/>
+                                <Setter Property="MaxHeight" Value="364"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ContextMenu">
+                                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="1" CornerRadius="10">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Top" Text="Call from" Margin="15,11,15,5"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                        <ScrollViewer.Resources>
+                                                            <Style TargetType="ScrollBar" BasedOn="{StaticResource HistoryVerticalScrollBar}"/>
+                                                        </ScrollViewer.Resources>
+                                                        <ItemsPresenter Margin="5,0,5,5" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                                                    </ScrollViewer>
+                                                </DockPanel>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                            <Style x:Key="HistoryCallerMenuItem" TargetType="MenuItem">
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="MenuItem">
+                                            <Border x:Name="MenuRow" Background="Transparent" CornerRadius="6" Padding="10,8">
+                                                <ContentPresenter ContentSource="Header"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsHighlighted" Value="True">
+                                                    <Setter TargetName="MenuRow" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Grid.Resources>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Header -->
-                        <Grid Grid.Row="0" Margin="0,0,0,20">
-                            <StackPanel>
-                            <TextBlock Text="Call History" 
-                                      FontSize="24" 
-                                      FontWeight="Light"
-                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                      VerticalAlignment="Center"/>
-                            <TextBlock Name="HistoryFilterHintTextBlock"
-                                      FontSize="12"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                      Margin="0,4,0,0"
-                                      Visibility="Collapsed"/>
+                        <Grid Margin="0,0,0,18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Call history" FontSize="26" FontWeight="SemiBold"/>
+                                <TextBlock Name="HistoryFilterHintTextBlock"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,4,0,0" TextTrimming="CharacterEllipsis"
+                                           Visibility="Collapsed"/>
                             </StackPanel>
-                            <Button Name="ClearHistoryButton"
-                                   Content="Clear History"
-                                   HorizontalAlignment="Right"
-                                   Background="{DynamicResource BackgroundMediumBrush}"
-                                   Foreground="{DynamicResource AccentRedBrush}"
-                                   BorderThickness="0"
-                                   Padding="12,6"
-                                   FontSize="14"
-                                   Cursor="Hand"
-                                   Click="ClearHistoryButton_Click">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Background" Value="{DynamicResource BackgroundMediumBrush}"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" CornerRadius="4">
-                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource AccentRedBrush}"/>
-                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </Button.Style>
+                            <Grid Grid.Column="1" x:Name="HistorySearchPanel" Width="{Binding Width, ElementName=HistorySearchField}"
+                                  Height="38" Margin="12,0,0,0" ClipToBounds="True"
+                                  VerticalAlignment="Center" Visibility="Collapsed">
+                                <Grid x:Name="HistorySearchField" HorizontalAlignment="Right" Width="224">
+                                    <TextBox x:Name="HistorySearchBox" Style="{DynamicResource ModernTextBoxStyle}"
+                                             Padding="0" MaxLength="64" AutomationProperties.Name="Search by number"
+                                             TextChanged="HistorySearchBox_TextChanged">
+                                        <TextBox.Template>
+                                            <ControlTemplate TargetType="TextBox">
+                                                <Border x:Name="SearchOutline" CornerRadius="4"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}">
+                                                    <Grid Margin="11,5">
+                                                        <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                                                        <!-- The text view adds a 2-DIP inset inside the content host. -->
+                                                        <TextBlock x:Name="SearchPrompt" Text="Search by number" Visibility="Collapsed"
+                                                                   IsHitTestVisible="False" VerticalAlignment="Center" Margin="2,0,0,0"
+                                                                   FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="Text" Value="">
+                                                        <Setter TargetName="SearchPrompt" Property="Visibility" Value="Visible"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="SearchOutline" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsFocused" Value="True">
+                                                        <Setter TargetName="SearchOutline" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                        <Setter TargetName="SearchOutline" Property="BorderThickness" Value="2"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </TextBox.Template>
+                                    </TextBox>
+                                </Grid>
+                            </Grid>
+                            <Button Grid.Column="2" x:Name="HistorySearchButton"
+                                    Width="38" Height="38" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Style="{StaticResource HistoryActionButton}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                    AutomationProperties.Name="Search call history" ToolTip="Search by number"
+                                    Click="HistorySearchButton_Click">
+                                <ic:SymbolIcon Symbol="Search" IconVariant="Regular" Width="20" Height="20"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                    <ic:SymbolIcon.RenderTransform>
+                                        <TranslateTransform X="-1" Y="-1"/>
+                                    </ic:SymbolIcon.RenderTransform>
+                                </ic:SymbolIcon>
+                            </Button>
+                            <Button Grid.Column="3" Name="ClearHistoryButton"
+                                    Width="38" Height="38" Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource HistoryActionButton}"
+                                    Foreground="{DynamicResource AccentRedBrush}"
+                                    AutomationProperties.Name="Clear call history"
+                                    ToolTip="Clear call history"
+                                    Click="ClearHistoryButton_Click">
+                                <ic:SymbolIcon Symbol="Delete" IconVariant="Regular" Width="19" Height="19"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                             </Button>
                         </Grid>
 
-                        <!-- History List -->
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
-                            <ItemsControl Name="HistoryItemsControl">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                               CornerRadius="8"
-                                               Padding="16,12"
-                                               Margin="0,0,0,8"
-                                               BorderBrush="{DynamicResource BorderBrush}"
-                                               BorderThickness="1"
-                                               MouseDown="HistoryItem_MouseDown"
-                                               Tag="{Binding}">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
+                        <Border x:Name="HistoryTable" Grid.Row="1" CornerRadius="10"
+                                BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}"
+                                Background="{DynamicResource BackgroundMediumBrush}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid Width="{Binding ViewportWidth, ElementName=HistoryScrollViewer}" HorizontalAlignment="Left"
+                                          Margin="0" Height="37">
+                                        <Grid Margin="14,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="{Binding Tag.NumberWidth, ElementName=HistoryItemsControl}"
+                                                                  MinWidth="{Binding Tag.NumberMinWidth, ElementName=HistoryItemsControl}"/>
+                                                <ColumnDefinition Width="{Binding Tag.CrmWidth, ElementName=HistoryItemsControl}"/>
+                                                <ColumnDefinition Width="{Binding Tag.DateWidth, ElementName=HistoryItemsControl}"
+                                                                  MinWidth="94" MaxWidth="140"/>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="{Binding Tag.ResultWidth, ElementName=HistoryItemsControl}"
+                                                                  MinWidth="105" MaxWidth="204"/>
+                                                <ColumnDefinition Width="58"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="1" Text="Number" Style="{StaticResource HistoryColumnHeading}"/>
+                                            <TextBlock Grid.Column="2" Text="amoCRM" Style="{StaticResource HistoryColumnHeading}"
+                                                       Visibility="{Binding Tag.CrmVisibility, ElementName=HistoryItemsControl}"/>
+                                            <TextBlock Grid.Column="3" Text="Date and time" Style="{StaticResource HistoryColumnHeading}"/>
+                                            <TextBlock Grid.Column="4" Text="Duration" Style="{StaticResource HistoryColumnHeading}"/>
+                                            <TextBlock Grid.Column="5" Text="Result" Margin="10,0,8,0" Style="{StaticResource HistoryColumnHeading}"/>
+                                        </Grid>
+                                    </Grid>
+                                </Border>
 
-                                                <ic:SymbolIcon Grid.Column="0"
-                                                               Symbol="{Binding CallDirectionIcon}" 
-                                                               Width="20" Height="20"
-                                                               Foreground="{Binding CallDirectionColor}"
-                                                               VerticalAlignment="Center"
-                                                               Margin="0,0,16,0"
-                                                               IconVariant="Regular"/> 
-
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding PhoneNumberDisplay}"
-                                                                   FontSize="16"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                        <Border Background="{Binding TransportBrush}"
-                                                                CornerRadius="4"
-                                                                Padding="6,2"
-                                                                Margin="8,0,0,0"
-                                                                VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding TransportLabel}"
-                                                                       FontSize="10"
-                                                                       Foreground="White"
-                                                                       FontWeight="SemiBold"/>
+                                <ScrollViewer x:Name="HistoryScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled" ScrollChanged="HistoryScrollViewer_ScrollChanged">
+                                    <ScrollViewer.Resources>
+                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource HistoryVerticalScrollBar}"/>
+                                    </ScrollViewer.Resources>
+                                    <ItemsControl Name="HistoryItemsControl">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                                                        Tag="{Binding CallItem}" MouseDown="HistoryItem_MouseDown"
+                                                        SnapsToDevicePixels="True">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <Grid Margin="14,0" MinHeight="57">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="46"/>
+                                                            <ColumnDefinition Width="{Binding Columns.NumberWidth}" MinWidth="{Binding Columns.NumberMinWidth}"/>
+                                                            <ColumnDefinition Width="{Binding Columns.CrmWidth}"/>
+                                                            <ColumnDefinition Width="{Binding Columns.DateWidth}" MinWidth="94" MaxWidth="140"/>
+                                                            <ColumnDefinition Width="64"/>
+                                                            <ColumnDefinition Width="{Binding Columns.ResultWidth}" MinWidth="105" MaxWidth="204"/>
+                                                            <ColumnDefinition Width="58"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="32" Height="32" CornerRadius="8"
+                                                                Background="{DynamicResource BackgroundLightBrush}"
+                                                                HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                ToolTip="{Binding CallDirection}">
+                                                            <ic:SymbolIcon Symbol="{Binding CallDirectionIcon}" IconVariant="Regular"
+                                                                           Width="17" Height="17" Foreground="{Binding CallDirectionColor}"/>
                                                         </Border>
-                                                    </StackPanel>
-                                                    <TextBlock Text="{Binding CallTimeText}"
-                                                              FontSize="12"
-                                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                                              Margin="0,2,0,0"/>
-                                                </StackPanel>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                            <TextBlock Text="{Binding PhoneNumber}" ToolTip="{Binding PhoneNumber}"
+                                                                       TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                            <TextBlock Text="{Binding TransportLabel}" FontSize="11" Margin="0,2,0,0"
+                                                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0"
+                                                                    Visibility="{Binding Columns.CrmVisibility}">
+                                                            <TextBlock Text="{Binding ContactName}" ToolTip="{Binding ContactName}"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                       FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding DealName}" ToolTip="{Binding DealName}"
+                                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                       FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="3" Text="{Binding CallTimeText}" FontSize="12"
+                                                                   Margin="0,0,8,0" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="4" Text="{Binding DurationText}" FontSize="12"
+                                                                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        <Grid Grid.Column="5" Margin="10,0,12,0" VerticalAlignment="Center"
+                                                              ToolTip="{Binding Status}">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="13"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <Ellipse Width="6" Height="6" Fill="{Binding StatusColor}"
+                                                                     VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="12"
+                                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </Grid>
+                                                        <Button x:Name="HistoryCallButton" Grid.Column="6"
+                                                                Width="54" Height="32" HorizontalAlignment="Right"
+                                                                VerticalAlignment="Center" Style="{StaticResource HistoryActionButton}"
+                                                                Foreground="{DynamicResource AccentGreenBrush}"
+                                                                AutomationProperties.Name="{Binding CallActionLabel}"
+                                                                ToolTip="Call back" Tag="{Binding PhoneNumber}"
+                                                                Click="CallFromHistoryButton_Click">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ic:SymbolIcon Symbol="Call" IconVariant="Regular" Width="16" Height="16"
+                                                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                                                <ic:SymbolIcon Symbol="ChevronDown" IconVariant="Regular" Width="12" Height="12"
+                                                                               Margin="6,0,0,0" VerticalAlignment="Center"
+                                                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
 
-                                                <StackPanel Grid.Column="2" Orientation="Vertical" VerticalAlignment="Center" Margin="16,0">
-                                                    <TextBlock Text="{Binding DurationText}"
-                                                              FontSize="12"
-                                                              Foreground="{DynamicResource TextSecondaryBrush}"
-                                                              HorizontalAlignment="Right"/>
-                                                    <TextBlock Text="{Binding Status}"
-                                                              FontSize="12"
-                                                              Foreground="{Binding StatusColor}"
-                                                              HorizontalAlignment="Right"/>
-                                                </StackPanel>
-
-                                                <Button Grid.Column="3"
-                                                       Width="36"
-                                                       Height="36"
-                                                       Style="{DynamicResource NumpadCallButtonStyle}"
-                                                       Background="{DynamicResource AccentGreenBrush}"
-                                                       Margin="8,0,0,0"
-                                                       Tag="{Binding PhoneNumber}"
-                                                       Click="CallFromHistoryButton_Click"
-                                                       Padding="10">
-                                                       <Viewbox Width="16" Height="16" Stretch="Uniform">
-                                                           <ic:SymbolIcon Symbol="Call" IconVariant="Regular" Foreground="White"/>
-                                                       </Viewbox>
-                                                </Button>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-
-                        <!-- Empty State -->
                         <TextBlock Grid.Row="1" Name="EmptyHistoryTextBlock"
-                                  Text="No call history"
-                                  FontSize="16"
-                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center"
-                                  Visibility="Collapsed"/>
+                                   Text="No call history"
+                                   FontSize="16"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Visibility="Collapsed"/>
                     </Grid>
 
                     <!-- Statistics View -->
@@ -1205,6 +1386,188 @@
                         </ScrollViewer>
                     </Grid>
                     </Grid>
+                    <Button x:Name="ProfileConnectionNotice" Grid.Column="1" Panel.ZIndex="2"
+                            HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,20,0,0"
+                            Click="ProfileButton_Click" Cursor="Hand" Visibility="Collapsed"
+                            AutomationProperties.Name="{Binding Text, ElementName=ProfileConnectionNoticeText}"
+                            AutomationProperties.LiveSetting="Polite">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="NoticeSurface" CornerRadius="8" Padding="12,8" BorderThickness="1"
+                                        Background="{DynamicResource PopupBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}">
+                                    <ContentPresenter/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="NoticeSurface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="NoticeSurface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel>
+                            <TextBlock x:Name="ProfileConnectionNoticeText" TextWrapping="Wrap" MaxWidth="260"
+                                       FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ProfileConnectionNoticeMore" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       FontSize="11" Margin="0,3,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Button>
+                    <Border x:Name="ProfileMenu" Grid.Column="1" Panel.ZIndex="3"
+                            Visibility="Collapsed" Width="342" Margin="4,16,0,0" Padding="16"
+                            HorizontalAlignment="Left" VerticalAlignment="Top"
+                            CornerRadius="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                            Background="{DynamicResource PopupBackgroundBrush}" KeyboardNavigation.TabNavigation="Cycle">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="40" Height="40" CornerRadius="20" Background="{DynamicResource AccentBlueBrush}">
+                                    <TextBlock Text="{Binding Text, ElementName=ProfileInitials}" FontSize="15" FontWeight="SemiBold"
+                                               Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ProfileAccountName" Text="Account" FontSize="15" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    <TextBlock x:Name="ProfileAccountAddress" Text="No account configured" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" x:Name="ProfileCopyButton" MinWidth="54" Height="30" Padding="8,4"
+                                        Content="Copy" ToolTip="Copy account address" AutomationProperties.Name="Copy account address"
+                                        VerticalAlignment="Center" Style="{DynamicResource ModernButtonStyle}"
+                                        Background="{DynamicResource BackgroundLightBrush}" Click="ProfileCopyButton_Click"/>
+                            </Grid>
+
+                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,14"/>
+                            <TextBlock Text="Connections" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,9"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="MainStatusIndicator" Width="7" Height="7" CornerRadius="4"
+                                        Background="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Left"
+                                        VerticalAlignment="Top" Margin="0,5,0,0"/>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                    <TextBlock x:Name="MainConnectionStatusLabelTextBlock"
+                                               Text="PBX" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="MainStatusTextBlock" Text="Not connected" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" x:Name="ProfileReconnectMain" Content="Reconnect"
+                                        MinWidth="82" Height="28" VerticalAlignment="Center" Padding="8,4"
+                                        Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource BackgroundLightBrush}"
+                                        AutomationProperties.Name="Reconnect PBX" Click="ProfileReconnectButton_Click"/>
+                            </Grid>
+                            <Grid x:Name="SecondaryStatusPanel" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="SecondaryStatusIndicator" Width="7" Height="7" CornerRadius="4"
+                                        Background="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Left"
+                                        VerticalAlignment="Top" Margin="0,5,0,0"/>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                    <TextBlock x:Name="SecondaryConnectionStatusLabelTextBlock"
+                                               Text="SIP" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="SecondaryStatusTextBlock" Text="Not connected" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" x:Name="ProfileReconnectSecondary" Content="Reconnect"
+                                        MinWidth="82" Height="28" VerticalAlignment="Center" Padding="8,4"
+                                        Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource BackgroundLightBrush}"
+                                        AutomationProperties.Name="Reconnect SIP" Click="ProfileReconnectButton_Click"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="GatewayStatusIndicator" Width="7" Height="7" CornerRadius="4"
+                                        Background="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Left"
+                                        VerticalAlignment="Top" Margin="0,5,0,0"/>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                    <TextBlock
+                                               Text="PBX Gateway" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="GatewayStatusTextBlock" Text="Disabled" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" x:Name="ProfileReconnectGateway" Content="Reconnect"
+                                        MinWidth="82" Height="28" VerticalAlignment="Center" Padding="8,4"
+                                        Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource BackgroundLightBrush}"
+                                        AutomationProperties.Name="Reconnect PBX Gateway" Click="ProfileReconnectButton_Click"/>
+                            </Grid>
+                            <Grid x:Name="AmoCrmStatusPanel">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="AmoCrmStatusIndicator" Width="7" Height="7" CornerRadius="4"
+                                        Background="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Left"
+                                        VerticalAlignment="Top" Margin="0,5,0,0"/>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                    <TextBlock
+                                               Text="amoCRM" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="AmoCrmStatusTextBlock" Text="Disabled" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" x:Name="ProfileReconnectAmoCrm" Content="Reconnect"
+                                        MinWidth="82" Height="28" VerticalAlignment="Center" Padding="8,4"
+                                        Style="{DynamicResource ModernButtonStyle}" Background="{DynamicResource BackgroundLightBrush}"
+                                        AutomationProperties.Name="Reconnect amoCRM" Click="ProfileReconnectButton_Click"/>
+                            </Grid>
+                            <Border Name="SipAuthFailureBanner"
+                                    Background="#3c1f12"
+                                    BorderBrush="#b0532f"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,6"
+                                    Margin="0,8,0,0"
+                                    Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#x26A0;"
+                                               Foreground="#ffc16b"
+                                               FontSize="14"
+                                               Margin="0,0,8,0"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Name="SipAuthFailureBannerText"
+                                               Text=""
+                                               Foreground="#ffd9b0"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,13,0,9"/>
+                            <Button x:Name="ProfileSetupConnection" Content="Set up connection" Height="34"
+                                    Background="{DynamicResource AccentBlueBrush}" Foreground="White"
+                                    Margin="0,0,0,6" Style="{DynamicResource ModernButtonStyle}"
+                                    Click="ProfileSetupConnection_Click" Visibility="Collapsed"/>
+                            <Button x:Name="ProfileAudioButton" Height="34" HorizontalAlignment="Stretch"
+                                    Background="{DynamicResource BackgroundLightBrush}" Style="{DynamicResource ModernButtonStyle}"
+                                    AutomationProperties.Name="Audio devices" Click="ProfileAudioButton_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <ic:SymbolIcon Symbol="Speaker2" Width="16" Height="16" Margin="0,0,8,0"
+                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    <TextBlock Text="Audio devices" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             
             <!-- Контейнер для скрытого WebView2 (поверх всего контента, но невидим) -->
@@ -1227,7 +1590,7 @@
                 Visibility="Collapsed">
             <Border.Style>
                 <Style TargetType="Border">
-                    <Setter Property="CornerRadius" Value="8"/>
+                    <Setter Property="CornerRadius" Value="16"/>
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=WindowState}" Value="Maximized">
                             <Setter Property="CornerRadius" Value="0"/>
@@ -1236,6 +1599,33 @@
                 </Style>
             </Border.Style>
         </Border>
-    </Grid>
+        <Grid x:Name="HistoryClearOverlay" Visibility="Collapsed" Background="#99000000"
+              KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="HistoryClearOverlay_PreviewKeyDown">
+            <Border Width="388" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource PopupBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="14" Padding="22">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="HistoryClearSlide"/>
+                </Border.RenderTransform>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <ic:SymbolIcon Symbol="Delete" IconVariant="Regular" Width="22" Height="22"
+                                       Foreground="{DynamicResource AccentRedBrush}" Margin="0,0,10,0"/>
+                        <TextBlock Text="Clear call history?" FontSize="20" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <TextBlock Text="All calls in your history will be deleted." Margin="0,10,0,22"
+                               FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="CancelHistoryClearButton" Content="Cancel"
+                                Background="{DynamicResource BackgroundLightBrush}" Style="{DynamicResource ModernButtonStyle}"
+                                Click="CancelHistoryClearButton_Click"/>
+                        <Button x:Name="ConfirmHistoryClearButton" Content="Clear history" Margin="8,0,0,0"
+                                Background="#B7232D" Foreground="White" Style="{DynamicResource ModernButtonStyle}"
+                                Click="ConfirmHistoryClearButton_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </local:RoundedWindowGrid>
 </Window>
 

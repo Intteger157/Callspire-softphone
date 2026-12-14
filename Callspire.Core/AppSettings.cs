@@ -8,6 +8,7 @@ namespace Softphone
     {
         public string? SipServer { get; set; }
         public string? SipUsername { get; set; }
+        public bool ConnectionSetupDismissed { get; set; }
 
         // Legacy plaintext password (kept only for backward compatibility / migration).
         // Do not persist it when null so settings.json doesn't contain "SipPassword": null.
@@ -133,6 +134,8 @@ namespace Softphone
 
         // UI theme: "system" | "dark" | "light"
         public string ThemeMode { get; set; } = "system";
+        public string ThemeBaseColor { get; set; } = "default";
+        public string ThemeAccentColor { get; set; } = "indigo";
 
         // AmoCRM integration settings
         public bool EnableAmoCrmIntegration { get; set; } = false; // Включить интеграцию с AmoCRM

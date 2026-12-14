@@ -159,14 +159,9 @@ func callspireMainRoot(state: AppState, appDelegate: AppDelegate) -> some View {
                     win.setContentSize(NSSize(width: 1120, height: 720))
                     win.center()
                 }
-                state.mainWindow = win
-                state.webRtc.updateAudioHostWindow(main: win, call: state.callWindow)
+                state.attachMainWindow(win)
+                if appDelegate.state !== state { appDelegate.attach(state: state) }
             }
         })
         .unifiedWindowChrome(lightsCenter: MacTheme.mainLightsCenter)
-        .onAppear {
-            Task { @MainActor in
-                appDelegate.attach(state: state)
-            }
-        }
 }

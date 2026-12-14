@@ -1,14 +1,15 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace Softphone.Provisioning
 {
     /// <summary>
-    /// Redeems a one-time <c>callspire://provision?token=…&amp;proxy=…</c> link from the PBX Gateway admin panel.
-    /// Shared by WPF and the macOS sidecar (via <see cref="Softphone.AppHost.DesktopAppController"/>).
+    /// Redeems a one-time setup link from the PBX Gateway and saves the provisioned settings.
     /// </summary>
     public static class ProvisionRedeemService
     {
@@ -17,14 +18,42 @@ namespace Softphone.Provisioning
             public bool Success { get; init; }
             public AppSettings? Settings { get; init; }
             public string? UserMessage { get; init; }
-            public string? LogLine { get; init; }
+            public bool GatewayAuthorized { get; init; }
+            public bool KommoConfigured { get; init; }
+        }
+
+        public static bool TryParseLink(string? link, out string tokenId, out string proxyUrl)
+        {
+            tokenId = "";
+            proxyUrl = "";
+            if (!Uri.TryCreate(link?.Trim(), UriKind.Absolute, out var uri) ||
+                !uri.Scheme.Equals("callspire", StringComparison.OrdinalIgnoreCase) ||
+                !uri.Host.Equals("provision", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var entry = pair.Split('=', 2);
+                if (entry.Length != 2) continue;
+                switch (Uri.UnescapeDataString(entry[0]).ToLowerInvariant())
+                {
+                    case "token":
+                        tokenId = Uri.UnescapeDataString(entry[1]).Trim();
+                        break;
+                    case "proxy":
+                        proxyUrl = Uri.UnescapeDataString(entry[1]).Trim();
+                        break;
+                }
+            }
+
+            return tokenId.Length > 0 && IsGatewayUrl(proxyUrl);
         }
 
         public static async Task<Result> RedeemAsync(string tokenId, string proxyUrl)
         {
             string baseUrl = (proxyUrl ?? "").Trim().TrimEnd('/');
-            if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(tokenId))
-                return Fail("Missing setup link parameters.");
+            if (!IsGatewayUrl(baseUrl) || string.IsNullOrWhiteSpace(tokenId))
+                return Fail("Paste the full provisioning link from Callspire PBX Gateway.");
 
             try
             {
@@ -35,14 +64,14 @@ namespace Softphone.Provisioning
                 using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
 
                 string redeemUrl = $"{baseUrl}/api/provision/redeem?token={Uri.EscapeDataString(tokenId)}";
-                var resp = await http.GetAsync(redeemUrl).ConfigureAwait(false);
+                using var resp = await http.GetAsync(redeemUrl).ConfigureAwait(false);
                 string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    string msg = resp.StatusCode == System.Net.HttpStatusCode.NotFound
+                    string msg = resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone
                         ? "This setup link is invalid, already used, or expired. Ask your administrator for a new one."
-                        : $"Failed to fetch SIP credentials from the PBX (HTTP {(int)resp.StatusCode}).";
-                    AppLog.Log($"[Provision] Redeem failed HTTP {(int)resp.StatusCode}: {json}");
+                        : $"Callspire PBX Gateway couldn’t process the link (HTTP {(int)resp.StatusCode}). Try again or contact your administrator.";
+                    AppLog.Log($"[Provision] Redeem failed HTTP {(int)resp.StatusCode}");
                     return Fail(msg);
                 }
 
@@ -54,78 +83,108 @@ namespace Softphone.Provisioning
                 string wsUrl = (string?)payload["ws_url"] ?? "";
                 string returnedProxy = (string?)payload["proxy_url"] ?? "";
 
-                if (string.IsNullOrEmpty(sipUser) || string.IsNullOrEmpty(sipPassword))
+                if (string.IsNullOrWhiteSpace(sipUser) || string.IsNullOrEmpty(sipPassword) ||
+                    (string.IsNullOrWhiteSpace(sipServer) && !AppSettings.HasMeaningfulWebRtcWsUri(wsUrl)))
                 {
-                    AppLog.Log("[Provision] Payload missing sip_username / sip_password");
-                    return Fail("The PBX returned incomplete credentials.");
+                    AppLog.Log("[Provision] Payload missing phone connection settings");
+                    return Fail("Callspire PBX Gateway returned incomplete connection settings. Ask your administrator for a new link.");
                 }
 
-                var settings = AppDataHelper.LoadSettingsOrNew();
-                settings.SipUsername = sipUser;
-                settings.SipPasswordEncrypted = TokenEncryption.Encrypt(sipPassword);
-                settings.SipPassword = null;
-                if (!string.IsNullOrEmpty(sipServer))
-                    settings.SipServer = sipServer;
-                if (!string.IsNullOrEmpty(wsUrl))
-                {
-                    settings.WebRtcWsUri = wsUrl;
-                    settings.UseWebRtcAudio = true;
-                    settings.MainConnectionTransport = "WebRtc";
-                }
-
-                settings.MikoPbxExtension = extension;
-                string cdrUrl = string.IsNullOrEmpty(returnedProxy) ? baseUrl : returnedProxy.TrimEnd('/');
-                if (!string.IsNullOrEmpty(cdrUrl))
-                {
-                    settings.MikoPbxCdrServiceUrl = cdrUrl;
-                    settings.EnableMikoPbxCdr = true;
-                }
-
+                string cdrUrl = IsGatewayUrl(returnedProxy) ? returnedProxy.TrimEnd('/') : baseUrl;
                 var kommoHints = payload["kommo"] as JObject;
                 bool configureGatewayKommo = ShouldConfigureGatewayKommoFromHints(kommoHints);
                 string? kommoUserName = (string?)kommoHints?["kommo_user_name"];
                 string? kommoSubdomain = (string?)kommoHints?["subdomain"];
-                if (configureGatewayKommo)
-                {
-                    AppDataHelper.ApplyProvisionGatewayKommo(settings, kommoSubdomain);
-                    AppLog.Log($"[Provision] Gateway Kommo auto-config from redeem (user={kommoUserName ?? "?"})");
-                }
 
+                var encryptedPassword = TokenEncryption.Encrypt(sipPassword);
                 string? gatewayJwt = await TryWinappGatewayAuthAsync(http, cdrUrl, sipUser, sipPassword).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(gatewayJwt))
+                bool webRtc = AppSettings.HasMeaningfulWebRtcWsUri(wsUrl);
+                AppSettings? configured = null;
+                try
                 {
-                    settings.MikoPbxCdrTokenEncrypted = TokenEncryption.Encrypt(gatewayJwt);
-                    AppLog.Log("[Provision] PBX Gateway JWT obtained via winapp-auth");
+                    AppDataHelper.UpdateSettings(settings =>
+                    {
+                        settings.SipUsername = sipUser;
+                        settings.SipPasswordEncrypted = encryptedPassword;
+                        settings.SipPassword = null;
+                        if (!string.IsNullOrWhiteSpace(sipServer))
+                            settings.SipServer = sipServer;
+                        settings.UseWebRtcAudio = webRtc;
+                        settings.MainConnectionTransport = webRtc ? "WebRtc" : "Sip";
+                        if (webRtc)
+                        {
+                            settings.WebRtcWsUri = wsUrl;
+                            settings.WebRtcUsername = sipUser;
+                            settings.WebRtcPasswordEncrypted = encryptedPassword;
+                        }
+
+                        bool sameGatewayAccount =
+                            string.Equals(settings.MikoPbxCdrServiceUrl?.TrimEnd('/'), cdrUrl, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(settings.MikoPbxExtension, extension, StringComparison.OrdinalIgnoreCase);
+                        settings.MikoPbxExtension = extension;
+                        settings.MikoPbxCdrServiceUrl = cdrUrl;
+                        settings.EnableMikoPbxCdr = true;
+                        if (!string.IsNullOrEmpty(gatewayJwt))
+                            settings.MikoPbxCdrTokenEncrypted = TokenEncryption.Encrypt(gatewayJwt);
+                        else if (!sameGatewayAccount)
+                            settings.MikoPbxCdrTokenEncrypted = null;
+
+                        if (configureGatewayKommo)
+                            AppDataHelper.ApplyProvisionGatewayKommo(settings, kommoSubdomain);
+                        configured = settings;
+                    });
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Log($"[Provision] Could not save settings: {ex.GetType().Name}");
+                    return Fail("Callspire couldn’t save the connection settings. Check that your user profile is writable, then ask your administrator for a new link.");
                 }
 
                 string kommoLine = configureGatewayKommo
                     ? $"\nKommo: shared gateway ({kommoUserName ?? "mapped user"})."
                     : "";
-                string gatewayAuthLine = string.IsNullOrEmpty(gatewayJwt)
+                bool gatewayAuthorized = !string.IsNullOrEmpty(configured?.MikoPbxCdrTokenEncrypted);
+                string gatewayAuthLine = !gatewayAuthorized
                     ? "\n\nOpen Settings → Integrations → PBX Gateway → Authorize to finish gateway login."
                     : "\n\nGateway login completed automatically.";
                 string userMessage =
-                    $"Callspire was configured automatically for extension {extension}.\n\n" +
-                    $"SIP server: {(string.IsNullOrEmpty(sipServer) ? "(from PBX)" : sipServer)}\n" +
-                    $"User: {sipUser}{kommoLine}{gatewayAuthLine}";
+                    $"Extension {(string.IsNullOrWhiteSpace(extension) ? sipUser : extension)}" +
+                    kommoLine + gatewayAuthLine;
 
                 AppLog.Log($"[Provision] settings updated for ext={extension}, server={sipServer}");
                 return new Result
                 {
                     Success = true,
-                    Settings = settings,
+                    Settings = configured,
                     UserMessage = userMessage,
-                    LogLine = "Provision redeem OK",
+                    GatewayAuthorized = gatewayAuthorized,
+                    KommoConfigured = configureGatewayKommo,
                 };
+            }
+            catch (OperationCanceledException)
+            {
+                AppLog.Log("[Provision] Gateway request timed out");
+                return Fail("Callspire PBX Gateway took too long to respond. Check your internet connection and try again.");
+            }
+            catch (HttpRequestException ex)
+            {
+                AppLog.Log($"[Provision] Gateway request failed: {ex.GetType().Name}");
+                return Fail("Callspire couldn’t reach PBX Gateway. Check your internet connection or VPN, then try again.");
             }
             catch (Exception ex)
             {
-                AppLog.Log($"[Provision] Redeem error: {ex.Message}");
-                return Fail($"Setup failed: {ex.Message}");
+                AppLog.Log($"[Provision] Redeem error: {ex.GetType().Name}");
+                return Fail("Callspire couldn’t use the setup link. Try again or ask your administrator for a new link.");
             }
         }
 
         private static Result Fail(string message) => new() { Success = false, UserMessage = message };
+
+        private static bool IsGatewayUrl(string value) =>
+            Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
+            !string.IsNullOrWhiteSpace(uri.Host) && uri.UserInfo.Length == 0 &&
+            uri.Query.Length == 0 && uri.Fragment.Length == 0;
 
         private static async Task<string?> TryWinappGatewayAuthAsync(HttpClient http, string baseUrl, string username, string password)
         {
@@ -134,15 +193,16 @@ namespace Softphone.Provisioning
             try
             {
                 var body = new { username = username.Trim(), password };
-                var content = new StringContent(
+                using var content = new StringContent(
                     Newtonsoft.Json.JsonConvert.SerializeObject(body),
                     Encoding.UTF8,
                     "application/json");
-                var resp = await http.PostAsync($"{baseUrl.TrimEnd('/')}/winapp-auth", content).ConfigureAwait(false);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                using var resp = await http.PostAsync($"{baseUrl.TrimEnd('/')}/winapp-auth", content, timeout.Token).ConfigureAwait(false);
                 string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    AppLog.Log($"[Provision] winapp-auth HTTP {(int)resp.StatusCode}: {json}");
+                    AppLog.Log($"[Provision] winapp-auth HTTP {(int)resp.StatusCode}");
                     return null;
                 }
                 var tokenNode = JObject.Parse(json)["token"];
@@ -151,7 +211,7 @@ namespace Softphone.Provisioning
             }
             catch (Exception ex)
             {
-                AppLog.Log($"[Provision] winapp-auth error: {ex.Message}");
+                AppLog.Log($"[Provision] winapp-auth error: {ex.GetType().Name}");
                 return null;
             }
         }

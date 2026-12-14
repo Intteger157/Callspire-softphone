@@ -1,14 +1,14 @@
 import SwiftUI
 import AppKit
 
-/// Settings, Logs and the active call are real windows with traffic lights and the unified chrome.
+/// AppKit windows for settings, logs, and restoring the main window from a URL or incoming call.
 /// SwiftUI `Window` scenes need Ventura, so on the macOS 12 baseline these are plain AppKit windows
 /// hosting SwiftUI content. One instance per kind; re-opening brings the existing window forward.
 @MainActor
 final class AuxiliaryWindows {
     private var settings: NSWindow?
     private var logs: NSWindow?
-    private var call: NSWindow?
+    private var reopenedMain: NSWindow?
     private var closeObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
 
     func showSettings(state: AppState) {
@@ -56,31 +56,29 @@ final class AuxiliaryWindows {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Small fixed-size card like the WPF CallWindow; height follows the in-call keypad.
-    func showCall(state: AppState) {
-        if let call {
-            call.makeKeyAndOrderFront(nil)
+    func showMain(state: AppState) {
+        NSApp.activate(ignoringOtherApps: true)
+        if let main = state.mainWindow, main.contentView != nil {
+            if main.isMiniaturized { main.deminiaturize(nil) }
+            main.makeKeyAndOrderFront(nil)
             return
         }
         let window = makeWindow(
-            title: "Active Call",
-            contentSize: CallWindowRoot.size(keypadVisible: state.call?.state.isKeypadVisible ?? false),
-            minSize: nil,
-            resizable: false,
-            autosaveName: nil
+            title: "Callspire",
+            contentSize: NSSize(width: 1120, height: 720),
+            minSize: NSSize(width: 900, height: 600),
+            resizable: true,
+            autosaveName: "CallspireMain"
         ) {
-            CallWindowRoot().environmentObject(state)
-        } onClose: { [weak self, weak state] in
-            self?.call = nil
-            state?.callWindowClosedByUser()
+            MainView()
+                .environmentObject(state)
+                .unifiedWindowChrome(lightsCenter: MacTheme.mainLightsCenter)
+        } onClose: { [weak self] in
+            self?.reopenedMain = nil
         }
-        call = window
-        if let visible = NSScreen.main?.visibleFrame {
-            window.setFrameTopLeftPoint(NSPoint(x: visible.maxX - window.frame.width - 24, y: visible.maxY - 24))
-        }
-        NSApp.activate(ignoringOtherApps: true)
+        reopenedMain = window
+        state.attachMainWindow(window)
         window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
     }
 
     private func makeWindow<Content: View>(
@@ -124,50 +122,5 @@ final class AuxiliaryWindows {
         }
         closeObservers[ObjectIdentifier(window)] = token
         return window
-    }
-}
-
-/// Root of the call window: tracks `AppState.call`, resizes with the keypad and hands the NSWindow to the WebRTC audio host.
-private struct CallWindowRoot: View {
-    @EnvironmentObject var state: AppState
-    @State private var window: NSWindow?
-
-    static func size(keypadVisible: Bool) -> NSSize {
-        NSSize(width: 380, height: keypadVisible ? 680 : 560)
-    }
-
-    private var keypadVisible: Bool { state.call?.state.isKeypadVisible ?? false }
-
-    var body: some View {
-        Group {
-            if let call = state.call {
-                CallView(info: call)
-            } else {
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Call window keeps AppKit's default top-left traffic lights (not centred on the card).
-        .unifiedWindowChrome(lightsCenter: nil) { win in
-            Task { @MainActor in
-                window = win
-                state.callWindow = win
-                state.webRtc.updateAudioHostWindow(main: state.mainWindow, call: win)
-            }
-        }
-        .onChange(of: keypadVisible) { visible in
-            guard let window else { return }
-            var frame = window.frame
-            let target = Self.size(keypadVisible: visible)
-            frame.origin.y = frame.maxY - target.height
-            frame.size = target
-            window.setFrame(frame, display: true, animate: true)
-        }
-        .onDisappear {
-            Task { @MainActor in
-                state.callWindow = nil
-                state.webRtc.updateAudioHostWindow(main: state.mainWindow, call: nil)
-            }
-        }
     }
 }

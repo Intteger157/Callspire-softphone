@@ -153,7 +153,9 @@ namespace Softphone
             _audioEncoder = audioEncoder ?? throw new ArgumentNullException(nameof(audioEncoder));
             _audioInDeviceIndex = audioInDeviceIndex;
             _audioOutDeviceIndex = audioOutDeviceIndex;
-            _supportedFormats = new List<AudioFormat>(_audioEncoder.SupportedFormats);
+            // Both the capture frames and the playback buffer use 8 kHz PCM.
+            // G.722 has an 8 kHz RTP clock but requires 16 kHz PCM.
+            _supportedFormats = _audioEncoder.SupportedFormats.Where(format => format.ClockRate == CODEC_RATE).ToList();
         }
 
         /// <summary>
@@ -791,96 +793,41 @@ namespace Softphone
 
         #region Device Selection
 
-        private MMDevice GetCaptureDevice()
+        private MMDevice GetCaptureDevice() => GetDevice(DataFlow.Capture, _audioInDeviceIndex);
+
+        private MMDevice GetRenderDevice() => GetDevice(DataFlow.Render, _audioOutDeviceIndex);
+
+        private static MMDevice GetDevice(DataFlow flow, int waveDeviceIndex)
         {
-            var enumerator = new MMDeviceEnumerator();
-
-            // First try to get the Communications default device (has AEC/NS/AGC)
-            try
-            {
-                var commDevice = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
-                MainWindow.Log($"[WasapiAudio] Communications capture device: {commDevice.FriendlyName}");
-                return commDevice;
-            }
-            catch (Exception ex)
-            {
-                MainWindow.Log($"[WasapiAudio] No communications capture device: {ex.Message}");
-            }
-
-            // Fall back to specific device by index
-            if (_audioInDeviceIndex >= 0)
+            using var enumerator = new MMDeviceEnumerator();
+            if (waveDeviceIndex >= 0)
             {
                 try
                 {
-                    var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
-                    if (_audioInDeviceIndex < devices.Count)
+                    var endpointId = AudioDeviceHelper.GetEndpointId(waveDeviceIndex, flow);
+                    if (endpointId != null)
                     {
-                        var device = devices[_audioInDeviceIndex];
-                        MainWindow.Log($"[WasapiAudio] Using capture device [{_audioInDeviceIndex}]: {device.FriendlyName}");
-
-                        // Best-effort: ensure this device is treated as Role.Communications,
-                        // otherwise Windows AEC/NS/AGC may not engage and echo can appear.
-                        try
-                        {
-                            EchoCancellationHelper.TrySetDeviceAsDefaultForCommunications(
-                                device,
-                                label: "[WasapiAudio] (capture) ");
-                        }
-                        catch { }
-                        return device;
+                        var device = enumerator.GetDevice(endpointId);
+                        if (device.State == DeviceState.Active)
+                            return device;
+                        device.Dispose();
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    MainWindow.Log($"[WasapiAudio] Selected {flow} device is unavailable: {ex.Message}");
+                }
             }
 
-            // Last resort: multimedia default
-            return enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia);
-        }
-
-        private MMDevice GetRenderDevice()
-        {
-            var enumerator = new MMDeviceEnumerator();
-
-            // First try Communications default
             try
             {
-                var commDevice = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Communications);
-                MainWindow.Log($"[WasapiAudio] Communications render device: {commDevice.FriendlyName}");
-                return commDevice;
+                return enumerator.GetDefaultAudioEndpoint(flow, Role.Communications);
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[WasapiAudio] No communications render device: {ex.Message}");
+                MainWindow.Log($"[WasapiAudio] No communications {flow} device: {ex.Message}");
+                return enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
             }
-
-            // Fall back to specific device by index
-            if (_audioOutDeviceIndex >= 0)
-            {
-                try
-                {
-                    var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
-                    if (_audioOutDeviceIndex < devices.Count)
-                    {
-                        var device = devices[_audioOutDeviceIndex];
-                        MainWindow.Log($"[WasapiAudio] Using render device [{_audioOutDeviceIndex}]: {device.FriendlyName}");
-
-                        // Best-effort: ensure this device is treated as Role.Communications,
-                        // otherwise Windows AEC/NS/AGC may not engage and echo can appear.
-                        try
-                        {
-                            EchoCancellationHelper.TrySetDeviceAsDefaultForCommunications(
-                                device,
-                                label: "[WasapiAudio] (render) ");
-                        }
-                        catch { }
-                        return device;
-                    }
-                }
-                catch { }
-            }
-
-            // Last resort: multimedia default
-            return enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
         }
 
         #endregion

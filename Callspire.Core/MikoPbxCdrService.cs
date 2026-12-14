@@ -23,10 +23,13 @@ namespace Softphone
         private readonly string _extension;
         private readonly Timer? _presenceTimer;
 
+        public (string Extension, string DisplayName)? UserIdentity { get; }
+
         public MikoPbxCdrService(string serviceUrl, string jwtToken, string extension)
         {
             _baseUrl = serviceUrl.TrimEnd('/');
             _extension = extension;
+            UserIdentity = ReadUserIdentity(jwtToken);
 
             var handler = new HttpClientHandler
             {
@@ -49,6 +52,40 @@ namespace Softphone
                 null,
                 TimeSpan.FromMinutes(1),
                 TimeSpan.FromMinutes(8));
+        }
+
+        private static (string Extension, string DisplayName)? ReadUserIdentity(string jwtToken)
+        {
+            var parts = jwtToken.Split('.');
+            if (parts.Length != 3)
+                return null;
+
+            try
+            {
+                // These claims are only used to label the local profile. The gateway validates authorization.
+                var payload = parts[1].Replace('-', '+').Replace('_', '/');
+                payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+                var claims = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+                var name = claims["name"]?.Type == JTokenType.String ? claims.Value<string>("name")?.Trim() : null;
+                var extension = claims["ext"]?.Type == JTokenType.String ? claims.Value<string>("ext")?.Trim() : null;
+                if (string.IsNullOrEmpty(extension) && claims["sub"]?.Type == JTokenType.String)
+                    extension = claims.Value<string>("sub")?.Trim();
+
+                if (string.IsNullOrEmpty(extension) || extension.Contains('@') ||
+                    string.IsNullOrEmpty(name) || !name.Any(char.IsLetter) ||
+                    string.Equals(name, extension, StringComparison.OrdinalIgnoreCase))
+                    return null;
+
+                return (extension, name);
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -297,20 +334,21 @@ namespace Softphone
         /// Returns <c>RequestSucceeded == false</c> when the HTTP request failed or the body could not be read (network, TLS, 401/5xx, etc.).
         /// When <c>RequestSucceeded == true</c>, <c>Items</c> may still be empty if none are configured on the PBX.
         /// </summary>
-        public async Task<(List<CallerIdItem> Items, bool RequestSucceeded)> GetMyCallerIdItemsAsync()
+        public async Task<(List<CallerIdItem> Items, bool RequestSucceeded)> GetMyCallerIdItemsAsync(
+            CancellationToken cancellationToken = default)
         {
             try
             {
                 string url = $"{_baseUrl}/api/my-callerids";
                 AppLog.Log($"[PBX Gateway] Fetching CallerIDs for extension {_extension}");
-                var resp = await _http.GetAsync(url).ConfigureAwait(false);
+                using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     AppLog.Log($"[PBX Gateway] GetMyCallerIdItemsAsync HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
                     return (new List<CallerIdItem>(), false);
                 }
 
-                string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                string json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var envelope = JsonConvert.DeserializeObject<JObject>(json);
 
                 var items = new List<CallerIdItem>();
@@ -470,7 +508,8 @@ namespace Softphone
         /// <summary>
         /// Pull desktop softphone TURN defaults from PBX Gateway (GET /api/v1/softphone-app-settings).
         /// </summary>
-        public async Task<(SoftphoneAppSettings? Settings, string? Error)> GetSoftphoneAppSettingsAsync()
+        public async Task<(SoftphoneAppSettings? Settings, string? Error)> GetSoftphoneAppSettingsAsync(
+            CancellationToken cancellationToken = default)
         {
             string? lastError = null;
             for (int attempt = 0; attempt < 4; attempt++)
@@ -479,10 +518,10 @@ namespace Softphone
                 {
                     int delayMs = attempt switch { 1 => 2000, 2 => 5000, _ => 10000 };
                     AppLog.Log($"[PBX Gateway] GetSoftphoneAppSettingsAsync retry {attempt}/3 in {delayMs}ms ({lastError})");
-                    await Task.Delay(delayMs).ConfigureAwait(false);
+                    await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
                 }
 
-                var (settings, error) = await GetSoftphoneAppSettingsOnceAsync().ConfigureAwait(false);
+                var (settings, error) = await GetSoftphoneAppSettingsOnceAsync(cancellationToken).ConfigureAwait(false);
                 if (settings != null)
                     return (settings, null);
 
@@ -494,13 +533,14 @@ namespace Softphone
             return (null, lastError);
         }
 
-        private async Task<(SoftphoneAppSettings? Settings, string? Error)> GetSoftphoneAppSettingsOnceAsync()
+        private async Task<(SoftphoneAppSettings? Settings, string? Error)> GetSoftphoneAppSettingsOnceAsync(
+            CancellationToken cancellationToken)
         {
             try
             {
                 string url = $"{_baseUrl}/api/v1/softphone-app-settings";
-                var resp = await _http.GetAsync(url).ConfigureAwait(false);
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+                string body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     string? detail = TryExtractApiErrorDetail(body);
@@ -514,7 +554,7 @@ namespace Softphone
                 var settings = JsonConvert.DeserializeObject<SoftphoneAppSettings>(body) ?? new SoftphoneAppSettings();
                 return (settings, null);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 string detail = FormatGatewayException(ex);
                 if (IsTransientGatewayError(detail))

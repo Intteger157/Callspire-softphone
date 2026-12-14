@@ -14,7 +14,6 @@ final class WebRtcEngineHost: NSObject, WKScriptMessageHandler, WKNavigationDele
     private var webView: WKWebView?
     private weak var ipc: IpcClient?
     private weak var mainHostWindow: NSWindow?
-    private weak var callHostWindow: NSWindow?
     private var loadContinuation: CheckedContinuation<Bool, Never>?
     private var loadSettling = false
     private var appNapActivity: NSObjectProtocol?
@@ -38,10 +37,9 @@ final class WebRtcEngineHost: NSObject, WKScriptMessageHandler, WKNavigationDele
         }
     }
 
-    /// Reparent the engine into the active call window when present, otherwise the main window.
-    func updateAudioHostWindow(main: NSWindow?, call: NSWindow?) {
+    /// Keep the engine in the main window throughout the call.
+    func updateAudioHostWindow(_ main: NSWindow?) {
         mainHostWindow = main
-        callHostWindow = call
         reparentWebViewForAudioOutput()
     }
 
@@ -147,8 +145,13 @@ final class WebRtcEngineHost: NSObject, WKScriptMessageHandler, WKNavigationDele
 
     private func reparentWebViewForAudioOutput() {
         guard let wv = webView else { return }
-        let target = callHostWindow ?? mainHostWindow
-        guard let container = target?.contentView else { return }
+        guard let container = mainHostWindow?.contentView else {
+            if objc_getAssociatedObject(wv, &Self.ghostWindowAssociationKey) == nil {
+                wv.removeFromSuperview()
+                mountInFallbackWindow(wv)
+            }
+            return
+        }
 
         if let ghost = objc_getAssociatedObject(wv, &Self.ghostWindowAssociationKey) as? NSWindow {
             wv.removeFromSuperview()

@@ -582,31 +582,8 @@ namespace Softphone
                         AppLog.Log($"[WebRtcEngineHost] SendAsync: Script prepared: {script}");
                         break;
                     case "enumerateAudioDevices":
-                        script = "window.SoftphoneWebRtc.enumerateAudioDevices();";
-                        break;
                     case "switchAudioDevice":
-                        if (command is System.Text.Json.JsonElement switchCmd)
-                        {
-                            string? inputDeviceId = null;
-                            string? outputDeviceId = null;
-                            
-                            if (switchCmd.TryGetProperty("inputDeviceId", out var inputEl) && inputEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                            {
-                                inputDeviceId = inputEl.GetString();
-                            }
-                            if (switchCmd.TryGetProperty("outputDeviceId", out var outputEl) && outputEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                            {
-                                outputDeviceId = outputEl.GetString();
-                            }
-                            
-                            var inputParam = inputDeviceId != null ? $"'{inputDeviceId}'" : "null";
-                            var outputParam = outputDeviceId != null ? $"'{outputDeviceId}'" : "null";
-                            script = $"window.SoftphoneWebRtc.switchAudioDevice({inputParam}, {outputParam});";
-                        }
-                        else
-                        {
-                            script = "window.SoftphoneWebRtc.switchAudioDevice(null, null);";
-                        }
+                        script = Softphone.WebRtc.WebRtcCommandScript.Build(command)?.Script;
                         break;
                     case "startRecording":
                         script = "window.SoftphoneWebRtc.startRecording();";

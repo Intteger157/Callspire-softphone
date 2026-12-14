@@ -145,7 +145,7 @@
                                                     Tag="{Binding Id}"
                                                     Click="LinkButton_Click"
                                                     Background="Transparent"
-                                                    Foreground="{DynamicResource AccentBlueBrush}"
+                                                    Foreground="{DynamicResource AccentTextBrush}"
                                                     BorderThickness="0"
                                                     Padding="8,4"
                                                     FontSize="12"

@@ -1,0 +1,303 @@
+#if WINDOWS
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Softphone.AppHost.ViewModels;
+
+namespace Softphone
+{
+    public partial class MainWindow
+    {
+        private sealed record HistoryColumns(bool ShowCrm)
+        {
+            public GridLength NumberWidth => new(ShowCrm ? 2 : 1, GridUnitType.Star);
+            public double NumberMinWidth => ShowCrm ? 114 : 0;
+            public GridLength CrmWidth => ShowCrm ? new GridLength(2.4, GridUnitType.Star) : new GridLength(0);
+            public GridLength DateWidth => ShowCrm ? new GridLength(1.15, GridUnitType.Star) : new GridLength(140);
+            public GridLength ResultWidth => ShowCrm ? new GridLength(1.8, GridUnitType.Star) : new GridLength(204);
+            public Visibility CrmVisibility => ShowCrm ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private sealed class HistoryRow(CallHistoryItem call, HistoryColumns columns) : ObservableObject
+        {
+            private string? _contactName;
+            private string? _dealName = call.AmoCrmLeadId is > 0 ? $"Deal #{call.AmoCrmLeadId.Value}" : null;
+
+            public CallHistoryItem CallItem { get; } = call;
+            public HistoryColumns Columns { get; } = columns;
+            public string PhoneNumber => CallItem.PhoneNumber;
+            public string Digits { get; } = PhoneNumberHelper.DigitsOnly(call.PhoneNumber);
+            public string NormalizedDigits { get; } = PhoneNumberHelper.NormalizeDigitsForSearch(call.PhoneNumber);
+            public string CallActionLabel => $"Call {PhoneNumber}";
+            public string TransportLabel => CallItem.Transport == CallTransport.WebRtc ? "WebRTC" : "SIP";
+            public string Status => CallStatusPresentation.FormatSummary(CallItem);
+            public Brush StatusColor => CallStatusPresentation.GetForegroundBrush(CallItem);
+            public string CallTimeText => CallItem.CallTime.ToString("yyyy-MM-dd HH:mm:ss");
+            public string DurationText => CallItem.Duration is TimeSpan duration ? duration.ToString(@"mm\:ss") : "-";
+            public string CallDirectionIcon => CallItem.IsIncoming ? "CallInbound" : "CallOutbound";
+            public string CallDirection => CallItem.IsIncoming ? "Incoming call" : "Outgoing call";
+            public Brush CallDirectionColor => CallItem.IsIncoming ? Brushes.DodgerBlue : Brushes.MediumSeaGreen;
+            public string? ContactName { get => _contactName; set => Set(ref _contactName, value); }
+            public string? DealName { get => _dealName; set => Set(ref _dealName, value); }
+            internal bool LookupStarted { get; set; }
+        }
+
+        private readonly record struct HistoryCrmKey(
+            string Phone, long? LeadId, AmoCrmService? Client, MikoPbxCdrService? Gateway);
+
+        private readonly Dictionary<HistoryCrmKey, (DateTime Expires, Task<KommoCallContext> Lookup)> _historyCrmLookups = new();
+        private readonly SemaphoreSlim _historyCrmSlots = new(3);
+        private readonly HashSet<HistoryRow> _visibleHistoryCrmRows = new();
+        private bool _historyCrmRefreshQueued;
+        private bool _historySearchOpen;
+
+        private void BindCallHistory(List<CallHistoryItem> history)
+        {
+            CloseHistoryCallMenu();
+            bool hasScope = !string.IsNullOrWhiteSpace(_historyFilterCaption);
+            HistoryFilterHintTextBlock.Text = hasScope ? $"Filtered view: {_historyFilterCaption}" : "";
+            HistoryFilterHintTextBlock.Visibility = hasScope ? Visibility.Visible : Visibility.Collapsed;
+            ClearHistoryButton.IsEnabled = history.Count > 0;
+
+            var columns = new HistoryColumns(IsAmoCrmIntegrationEnabled());
+            HistoryItemsControl.Tag = columns;
+            HistoryItemsControl.ItemsSource = history.Select(call => new HistoryRow(call, columns)).ToList();
+            ApplyHistoryNumberSearch();
+        }
+
+        private void HistorySearchButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_historySearchOpen)
+            {
+                CloseHistorySearch();
+                return;
+            }
+
+            CloseHistoryCallMenu();
+            AnimateHistorySearch(open: true);
+            HistorySearchButton.ToolTip = "Close number search";
+            AutomationProperties.SetName(HistorySearchButton, "Close number search");
+            HistorySearchBox.Focus();
+        }
+
+        private void HistoryView_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || !_historySearchOpen)
+                return;
+
+            e.Handled = true;
+            CloseHistorySearch();
+        }
+
+        private void CloseHistorySearch()
+        {
+            AnimateHistorySearch(open: false);
+            HistorySearchBox.Clear();
+            HistorySearchButton.ToolTip = "Search by number";
+            AutomationProperties.SetName(HistorySearchButton, "Search call history");
+            HistorySearchButton.Focus();
+        }
+
+        private void AnimateHistorySearch(bool open)
+        {
+            double currentWidth = HistorySearchPanel.Visibility == Visibility.Visible ? HistorySearchPanel.Width : 0;
+            _historySearchOpen = open;
+            HistorySearchPanel.IsHitTestVisible = open;
+
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                HistorySearchPanel.BeginAnimation(WidthProperty, null);
+                HistorySearchPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+
+            HistorySearchPanel.Visibility = Visibility.Visible;
+            var change = new DoubleAnimation(currentWidth, open ? HistorySearchField.Width : 0,
+                TimeSpan.FromMilliseconds(open ? 190 : 140))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = open ? FillBehavior.Stop : FillBehavior.HoldEnd
+            };
+            if (!open)
+            {
+                change.Completed += (_, _) =>
+                {
+                    if (!_historySearchOpen)
+                    {
+                        HistorySearchPanel.Visibility = Visibility.Collapsed;
+                        HistorySearchPanel.BeginAnimation(WidthProperty, null);
+                    }
+                };
+            }
+
+            HistorySearchPanel.BeginAnimation(WidthProperty, change);
+        }
+
+        private void HistorySearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyHistoryNumberSearch(resetScroll: true);
+
+        private void ApplyHistoryNumberSearch(bool resetScroll = false)
+        {
+            if (HistoryItemsControl?.ItemsSource == null)
+                return;
+
+            CloseHistoryCallMenu();
+            var query = HistorySearchBox.Text.Trim();
+            var digits = PhoneNumberHelper.DigitsOnly(query);
+            var normalizedDigits = PhoneNumberHelper.NormalizeDigitsForSearch(query);
+            HistoryItemsControl.Items.Filter = query.Length == 0 ? null
+                : item => item is HistoryRow row && digits.Length > 0 &&
+                    (row.Digits.Contains(digits, StringComparison.Ordinal) ||
+                     row.NormalizedDigits.Contains(normalizedDigits, StringComparison.Ordinal));
+
+            bool hasRows = !HistoryItemsControl.Items.IsEmpty;
+            HistoryTable.Visibility = hasRows ? Visibility.Visible : Visibility.Collapsed;
+            EmptyHistoryTextBlock.Text = query.Length == 0 ? "No call history" : "No matching calls";
+            EmptyHistoryTextBlock.Visibility = hasRows ? Visibility.Collapsed : Visibility.Visible;
+            if (resetScroll)
+                HistoryScrollViewer.ScrollToTop();
+            QueueVisibleHistoryCrmLookup();
+        }
+
+        private void HistoryScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e) => QueueVisibleHistoryCrmLookup();
+
+        private void QueueVisibleHistoryCrmLookup()
+        {
+            if (_historyCrmRefreshQueued || HistoryView?.IsVisible != true)
+                return;
+
+            _historyCrmRefreshQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(LoadVisibleHistoryCrm));
+        }
+
+        private void LoadVisibleHistoryCrm()
+        {
+            _historyCrmRefreshQueued = false;
+            _visibleHistoryCrmRows.Clear();
+            if (!HistoryView.IsVisible || HistoryItemsControl.Tag is not HistoryColumns { ShowCrm: true }
+                || (_amoCrmService == null && _mikoPbxCdrService == null)
+                || HistoryItemsControl.ItemContainerGenerator.ContainerFromIndex(0) is not FrameworkElement { ActualHeight: > 0 } firstRow)
+                return;
+
+            // History rows have the same height because each cell fits in two lines.
+            int first = Math.Max(0, (int)Math.Floor(HistoryScrollViewer.VerticalOffset / firstRow.ActualHeight));
+            int last = Math.Min(HistoryItemsControl.Items.Count,
+                (int)Math.Ceiling((HistoryScrollViewer.VerticalOffset + HistoryScrollViewer.ViewportHeight) / firstRow.ActualHeight));
+            for (int i = first; i < last; i++)
+                _visibleHistoryCrmRows.Add((HistoryRow)HistoryItemsControl.Items[i]);
+
+            var now = DateTime.UtcNow;
+            foreach (var key in _historyCrmLookups.Where(entry => entry.Value.Expires <= now).Select(entry => entry.Key).ToArray())
+                _historyCrmLookups.Remove(key);
+
+            foreach (var row in _visibleHistoryCrmRows)
+            {
+                if (!row.LookupStarted)
+                    _ = FillHistoryCrmAsync(row);
+            }
+        }
+
+        private async Task FillHistoryCrmAsync(HistoryRow row)
+        {
+            row.LookupStarted = true;
+            await _historyCrmSlots.WaitAsync();
+            try
+            {
+                if (!HistoryView.IsVisible || !_visibleHistoryCrmRows.Contains(row) ||
+                    !ReferenceEquals(row.Columns, HistoryItemsControl.Tag))
+                {
+                    row.LookupStarted = false;
+                    return;
+                }
+
+                long? leadId = row.CallItem.AmoCrmLeadId is > 0 ? row.CallItem.AmoCrmLeadId : null;
+                var key = new HistoryCrmKey(row.NormalizedDigits, leadId, _amoCrmService, _mikoPbxCdrService);
+                if (!_historyCrmLookups.TryGetValue(key, out var cached))
+                {
+                    var lookup = KommoContactDirectory.LookupCallContextAsync(
+                        row.PhoneNumber, key.Client, key.Gateway, leadId, resolveAutomaticLead: false);
+                    cached = (DateTime.UtcNow.AddMinutes(5), lookup);
+                    _historyCrmLookups.Add(key, cached);
+                }
+
+                var match = await cached.Lookup;
+                row.ContactName = match.ContactName;
+                if (!string.IsNullOrWhiteSpace(match.LeadName))
+                    row.DealName = match.LeadName;
+            }
+            catch (Exception ex)
+            {
+                Log($"[History] amoCRM lookup failed: {ex.Message}");
+            }
+            finally
+            {
+                _historyCrmSlots.Release();
+            }
+        }
+
+        private void ClearHistoryButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (HistoryClearOverlay.Visibility == Visibility.Visible || !ClearHistoryButton.IsEnabled)
+                return;
+
+            CloseHistoryCallMenu();
+            WindowSurface.IsEnabled = false;
+            HistoryClearOverlay.Visibility = Visibility.Visible;
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                var duration = TimeSpan.FromMilliseconds(150);
+                HistoryClearOverlay.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(0, 1, duration) { FillBehavior = FillBehavior.Stop });
+                HistoryClearSlide.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(6, 0, duration) { FillBehavior = FillBehavior.Stop });
+            }
+            CancelHistoryClearButton.Focus();
+        }
+
+        private void CancelHistoryClearButton_Click(object sender, RoutedEventArgs e) => CloseHistoryClearOverlay();
+
+        private void HistoryClearOverlay_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape)
+                return;
+
+            e.Handled = true;
+            CloseHistoryClearOverlay();
+        }
+
+        private void ConfirmHistoryClearButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (HistoryClearOverlay.Visibility != Visibility.Visible)
+                return;
+
+            CloseHistoryClearOverlay(restoreFocus: false);
+            _callHistoryService.ClearHistory();
+            _historyViewFilteredCalls = null;
+            _historyFilterCaption = null;
+            _historyCrmLookups.Clear();
+            HistorySearchBox.Clear();
+            LoadCallHistory();
+            HistorySearchButton.Focus();
+        }
+
+        private void CloseHistoryClearOverlay(bool restoreFocus = true)
+        {
+            if (HistoryClearOverlay?.Visibility != Visibility.Visible)
+                return;
+
+            HistoryClearOverlay.Visibility = Visibility.Collapsed;
+            WindowSurface.IsEnabled = true;
+            if (restoreFocus)
+                ClearHistoryButton.Focus();
+        }
+    }
+}
+#endif

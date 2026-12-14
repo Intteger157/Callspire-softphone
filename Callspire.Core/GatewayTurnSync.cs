@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 
@@ -11,12 +12,14 @@ namespace Softphone
     /// </summary>
     public static class GatewayTurnSync
     {
-        public static async Task<bool> TrySyncAsync(MikoPbxCdrService? gateway, AppSettings settings, string settingsPath)
+        public static async Task<bool> TrySyncAsync(MikoPbxCdrService? gateway, AppSettings settings, string settingsPath,
+            CancellationToken cancellationToken = default)
         {
             if (gateway == null || !settings.EnableMikoPbxCdr)
                 return false;
 
-            var (remote, error) = await gateway.GetSoftphoneAppSettingsAsync().ConfigureAwait(false);
+            var (remote, error) = await gateway.GetSoftphoneAppSettingsAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (remote == null)
             {
                 if (!string.IsNullOrWhiteSpace(error))

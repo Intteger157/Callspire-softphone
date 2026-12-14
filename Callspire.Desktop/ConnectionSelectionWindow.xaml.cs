@@ -171,7 +171,7 @@ namespace Softphone
             }
             else if (statusLower.Contains("connecting"))
             {
-                return (Brush)FindResource("AccentBlueBrush");
+                return (Brush)FindResource("AccentTextBrush");
             }
             else
             {

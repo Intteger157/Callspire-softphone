@@ -16,11 +16,6 @@ struct MainView: View {
             Alert(title: Text(a.title), message: Text(a.text), dismissButton: .default(Text("OK")))
         }
         .sheet(item: $state.update) { u in UpdateAvailableSheet(info: u).environmentObject(state) }
-        .sheet(isPresented: Binding(get: { state.connectionPicker != nil }, set: { if !$0 { state.finishConnection(ConnectionSelectionResult()) } })) {
-            if let request = state.connectionPicker {
-                ConnectionSelectionSheet(request: request).environmentObject(state)
-            }
-        }
         .sheet(isPresented: Binding(get: { state.gatewayLeadPhone != nil }, set: { if !$0 { state.finishLead(LeadSelectionResult(proceed: false, cancelled: true, leadId: nil)) } })) {
             GatewayLeadSheet(phone: state.gatewayLeadPhone ?? "").environmentObject(state)
         }
@@ -106,10 +101,60 @@ struct MainView: View {
     @ViewBuilder
     private var detail: some View {
         switch state.selectedNav {
-        case .dialer: DialerView()
+        case .dialer: DialerWorkspace()
         case .history: HistoryView()
         case .statistics: StatisticsView()
         }
+    }
+}
+
+private struct DialerWorkspace: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var hasPanel: Bool { state.call != nil || state.connectionPicker != nil }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let panelWidth = min(520, geometry.size.width * 0.57)
+            HStack(spacing: 0) {
+                DialerView(compact: hasPanel)
+                    .frame(width: hasPanel ? geometry.size.width - panelWidth : geometry.size.width)
+
+                if hasPanel {
+                    Group {
+                        if let call = state.call {
+                            CallView(info: call).id(call.sessionId)
+                        } else if let request = state.connectionPicker {
+                            ConnectionSelectionPanel(request: request.value).id(request.id)
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { panelSurface }
+                    .frame(width: max(0, panelWidth - 20), height: max(0, min(460, geometry.size.height - 32)))
+                    .padding(.trailing, 20)
+                    .transition(.offset(x: 24).combined(with: .opacity))
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: hasPanel)
+    }
+
+    private var panelSurface: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let dark = colorScheme == .dark
+        return shape.fill(MacTheme.panelFill)
+            .overlay {
+                shape.fill(LinearGradient(
+                    colors: [.black.opacity(dark ? 0.38 : 0.13), .black.opacity(dark ? 0.13 : 0.04), .black.opacity(dark ? 0.20 : 0.06)],
+                    startPoint: .top, endPoint: .bottom
+                ))
+            }
+            .overlay { shape.strokeBorder(.black.opacity(dark ? 0.4 : 0.12), lineWidth: 1) }
+            .accessibilityHidden(true)
     }
 }
 

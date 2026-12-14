@@ -5,6 +5,7 @@ import AppKit
 struct DialerView: View {
     @EnvironmentObject var state: AppState
     @FocusState private var numberFocused: Bool
+    var compact = false
 
     private let keys: [(String, String?)] = [
         ("1", nil), ("2", "ABC"), ("3", "DEF"),
@@ -30,7 +31,8 @@ struct DialerView: View {
             Spacer(minLength: 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { numberFocused = true }
+        .onAppear { numberFocused = !compact }
+        .onChange(of: compact) { numberFocused = !$0 }
     }
 
     // MARK: - Status
@@ -112,7 +114,8 @@ struct DialerView: View {
             NumberField(
                 text: Binding(get: { state.main.phoneNumber }, set: { state.setPhone($0) }),
                 focused: $numberFocused,
-                onSubmit: { state.placeCall() }
+                width: compact ? 260 : 320,
+                onSubmit: { if canDial { state.placeCall() } }
             )
 
             if state.main.showCallerIdPicker && !state.main.callerIds.isEmpty {
@@ -129,11 +132,11 @@ struct DialerView: View {
 
     private var keypad: some View {
         let rows = stride(from: 0, to: keys.count, by: 3).map { Array(keys[$0..<min($0 + 3, keys.count)]) }
-        return VStack(spacing: 14) {
+        return VStack(spacing: compact ? 10 : 14) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 22) {
+                HStack(spacing: compact ? 16 : 22) {
                     ForEach(row, id: \.0) { key in
-                        KeypadKey(label: key.0, letters: key.1) {
+                        KeypadKey(label: key.0, letters: key.1, size: compact ? 54 : MacTheme.keypadKey) {
                             state.setPhone(state.main.phoneNumber + key.0)
                             numberFocused = true
                         }
@@ -163,7 +166,7 @@ struct DialerView: View {
     }
 
     private var canDial: Bool {
-        state.main.canDialFromKeypad && !state.main.phoneNumber.trimmingCharacters(in: .whitespaces).isEmpty
+        !compact && state.main.canDialFromKeypad && !state.main.phoneNumber.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }
 
@@ -174,6 +177,7 @@ struct DialerView: View {
 private struct NumberField: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    let width: CGFloat
     var onSubmit: () -> Void
 
     @State private var hover = false
@@ -219,7 +223,7 @@ private struct NumberField: View {
             .zIndex(1)
         }
         .padding(.horizontal, 6)
-        .frame(width: 320, height: 56)
+        .frame(width: width, height: 56)
         .background(
             RoundedRectangle(cornerRadius: 14)
                 .fill(MacTheme.controlFill)

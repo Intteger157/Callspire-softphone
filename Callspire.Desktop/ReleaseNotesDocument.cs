@@ -220,7 +220,7 @@ namespace Softphone
                 return new Span();
 
             var link = new Hyperlink { NavigateUri = uri };
-            link.SetResourceReference(TextElement.ForegroundProperty, "AccentBlueBrush");
+            link.SetResourceReference(TextElement.ForegroundProperty, "AccentTextBrush");
             link.RequestNavigate += OpenLink;
             return link;
         }

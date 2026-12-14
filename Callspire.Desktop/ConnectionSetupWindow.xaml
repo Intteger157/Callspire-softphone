@@ -1,0 +1,100 @@
+<Window x:Class="Softphone.ConnectionSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+        xmlns:local="clr-namespace:Softphone"
+        Title="Set up your connection" Width="492" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        AllowsTransparency="True" Background="Transparent" FontFamily="Segoe UI"
+        SnapsToDevicePixels="True" UseLayoutRounding="True" PreviewKeyDown="SetupWindow_PreviewKeyDown">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="SetupChoiceStyle" TargetType="Button" BasedOn="{StaticResource CompactDialogActionStyle}">
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="{DynamicResource DialogChromeBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        </Style>
+    </Window.Resources>
+    <local:RoundedWindowGrid Style="{StaticResource RoundedWindowGridStyle}">
+        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16">
+        <Grid>
+            <StackPanel Margin="24,23,24,22">
+                <Border x:Name="SetupIconSurface" Width="42" Height="42" CornerRadius="12" HorizontalAlignment="Left"
+                        Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,0,12">
+                    <ic:SymbolIcon x:Name="SetupIcon" Symbol="PlugConnected" Width="23" Height="23"
+                                   Foreground="{DynamicResource AccentTextBrush}"/>
+                </Border>
+                <TextBlock x:Name="SetupTitle" Text="Set up your connection" FontSize="23" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock x:Name="SetupDescription" Text="Choose how to connect Callspire to your phone system."
+                           FontSize="13" Margin="0,5,0,18" Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+
+                <StackPanel x:Name="SetupOptions">
+                    <Button x:Name="ManualSetupButton" Style="{StaticResource SetupChoiceStyle}"
+                            AutomationProperties.Name="Manual setup" Click="ManualSetup_Click" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal">
+                            <ic:SymbolIcon Symbol="Settings" Width="20" Height="20" Margin="0,0,12,0"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            <StackPanel>
+                                <TextBlock Text="Manual setup" FontSize="14"/>
+                                <TextBlock Text="Enter the connection details in Settings."
+                                           FontSize="12" FontWeight="Normal" Margin="0,3,0,0"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ProvisionSetupButton" Style="{StaticResource SetupChoiceStyle}"
+                            AutomationProperties.Name="Use a provisioning link" Click="ProvisionSetup_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <ic:SymbolIcon Symbol="Link" Width="20" Height="20" Margin="0,0,12,0"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            <StackPanel>
+                                <TextBlock Text="Use a provisioning link" FontSize="14"/>
+                                <TextBlock Text="Set up automatically with Callspire PBX Gateway."
+                                           FontSize="12" FontWeight="Normal" Margin="0,3,0,0"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="LaterButton" Content="Set up later" Style="{StaticResource CompactDialogActionStyle}"
+                            Background="Transparent" Click="Later_Click" HorizontalAlignment="Right" Margin="0,16,0,0"/>
+                </StackPanel>
+
+                <StackPanel x:Name="ProvisionForm" Visibility="Collapsed">
+                    <TextBlock Text="Provisioning link" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                    <TextBox x:Name="ProvisionLinkInput" Style="{DynamicResource ModernTextBoxStyle}"
+                             MinHeight="38" Padding="10,6" FontSize="13" MaxLength="8192"
+                             AutomationProperties.Name="Provisioning link" PreviewKeyDown="ProvisionLinkInput_PreviewKeyDown"/>
+                    <ProgressBar x:Name="ProvisionProgress" Height="4" IsIndeterminate="True" Visibility="Collapsed"
+                                 Foreground="{DynamicResource AccentBlueBrush}" Margin="0,10,0,0"/>
+                    <Border x:Name="ProvisionError" Visibility="Collapsed" Padding="11,9" Margin="0,10,0,0"
+                            Background="{DynamicResource BackgroundLightBrush}" CornerRadius="8">
+                        <DockPanel>
+                            <ic:SymbolIcon Symbol="Warning" Width="18" Height="18" DockPanel.Dock="Left"
+                                           Foreground="{DynamicResource ConnectionAttentionBrush}" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="ProvisionErrorText" TextWrapping="Wrap" FontSize="13"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.LiveSetting="Assertive"/>
+                        </DockPanel>
+                    </Border>
+                    <StackPanel x:Name="ProvisionActions" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                        <Button Content="Back" Style="{StaticResource CompactDialogActionStyle}" Click="Back_Click" Margin="0,0,8,0"/>
+                        <Button x:Name="ProvisionApplyButton" Content="Set up connection" Click="ProvisionApply_Click"
+                                Background="{DynamicResource AccentBlueBrush}" Foreground="White" Style="{StaticResource CompactDialogActionStyle}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <Button x:Name="DoneButton" Content="Done" Style="{StaticResource CompactDialogActionStyle}" Visibility="Collapsed"
+                        Background="{DynamicResource AccentBlueBrush}" Foreground="White" Click="Done_Click" HorizontalAlignment="Right"/>
+            </StackPanel>
+            <Button x:Name="SetupCloseButton" Style="{StaticResource CompactDialogCloseButtonStyle}"
+                    AutomationProperties.Name="Close setup" Click="Done_Click"/>
+        </Grid>
+        </Border>
+    </local:RoundedWindowGrid>
+</Window>

@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 
 namespace Softphone
 {
+    public readonly record struct KommoCallContext(string? ContactName, long? LeadId, string? LeadName);
+
     /// <summary>
     /// Resolves a Kommo contact name for call details.
     /// Uses the already-initialized local client, and in PBX Gateway mode opens a short-lived
@@ -19,15 +21,52 @@ namespace Softphone
             if (string.IsNullOrWhiteSpace(phone))
                 return (null, null, "Phone number is missing");
 
-            if (readyClient?.IsInitialized == true)
-                return await FromClientAsync(readyClient, phone).ConfigureAwait(false);
+            var (result, error) = await WithClientAsync(
+                readyClient, gateway, client => FromClientAsync(client, phone)).ConfigureAwait(false);
+            return result ?? (null, null, error);
+        }
 
+        public static async Task<KommoCallContext> LookupCallContextAsync(
+            string phone,
+            AmoCrmService? readyClient,
+            MikoPbxCdrService? gateway,
+            long? browserLeadId,
+            bool resolveAutomaticLead)
+        {
+            var (result, _) = await WithClientAsync(readyClient, gateway, async client =>
+            {
+                var (contactName, contactId, _) = await FromClientAsync(client, phone).ConfigureAwait(false);
+                if (browserLeadId is long leadId)
+                {
+                    var name = await client.GetCallLeadNameAsync(leadId).ConfigureAwait(false);
+                    return new KommoCallContext(contactName, leadId, name);
+                }
+
+                if (resolveAutomaticLead && contactId is long id)
+                {
+                    var lead = await client.FindCallLeadAsync(id, phone).ConfigureAwait(false);
+                    return new KommoCallContext(contactName, lead?.Id, lead?.Name);
+                }
+
+                return new KommoCallContext(contactName, null, null);
+            }).ConfigureAwait(false);
+
+            return result ?? new KommoCallContext(null, browserLeadId, null);
+        }
+
+        private static async Task<(T? Result, string? Error)> WithClientAsync<T>(
+            AmoCrmService? readyClient,
+            MikoPbxCdrService? gateway,
+            Func<AmoCrmService, Task<T>> lookup) where T : struct
+        {
+            if (readyClient?.IsInitialized == true)
+                return (await lookup(readyClient).ConfigureAwait(false), null);
             if (gateway == null)
-                return (null, null, "AmoCRM service not available");
+                return (null, "AmoCRM service not available");
 
             var (session, sessionError) = await gateway.GetKommoSessionAsync().ConfigureAwait(false);
             if (session == null || string.IsNullOrWhiteSpace(session.AccessToken))
-                return (null, null, sessionError ?? "PBX Gateway Kommo session is unavailable");
+                return (null, sessionError ?? "PBX Gateway Kommo session is unavailable");
 
             var svc = new AmoCrmService();
             try
@@ -47,12 +86,12 @@ namespace Softphone
                     session.KommoUserId,
                     session.KommoUserName).ConfigureAwait(false);
 
-                return await FromClientAsync(svc, phone).ConfigureAwait(false);
+                return (await lookup(svc).ConfigureAwait(false), null);
             }
             catch (Exception ex)
             {
                 AppLog.Log($"[KommoContact] gateway lookup failed: {ex.Message}");
-                return (null, null, "Error loading contact name");
+                return (null, "Error loading contact name");
             }
             finally
             {

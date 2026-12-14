@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using PortAudioSharp;
+using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
 using Softphone.Audio;
 
@@ -11,8 +12,7 @@ namespace Softphone
     /// <summary>
     /// PortAudio microphone capture for SIPSorcery (<see cref="IAudioSource"/>), macOS / Linux / Windows.
     /// Built on PortAudioSharp2: an input stream in callback mode delivers 16-bit PCM; frames are
-    /// re-chunked to exactly 20 ms, gain/AEC applied, and raised via <see cref="OnAudioSourceRawSample"/>
-    /// (SIPSorcery encodes them to the negotiated G.711 format).
+    /// re-chunked to 20 ms, processed for gain/AEC, and encoded for the negotiated RTP format.
     /// </summary>
     public class PortAudioAudioSource : IAudioSource, IDisposable
     {
@@ -20,6 +20,7 @@ namespace Softphone
         private readonly int _sampleRate;
         private readonly int _channels;
         private readonly float _gainMultiplier;
+        private readonly AudioEncoder _encoder;
 
         private readonly object _lock = new();
         private IDisposable? _runtime;
@@ -35,8 +36,9 @@ namespace Softphone
         private int _frameFill;
         private readonly AudioSamplingRatesEnum _rateEnum;
 
-        private AudioFormat? _currentFormat;
-        private readonly List<AudioFormat> _supportedFormats = new();
+        private sealed record NegotiatedFormat(AudioFormat Value);
+        private volatile NegotiatedFormat? _currentFormat;
+        private readonly List<AudioFormat> _supportedFormats;
 
         public event EncodedSampleDelegate? OnAudioSourceEncodedSample;
         public event Action<EncodedAudioFrame>? OnAudioSourceEncodedFrameReady;
@@ -51,29 +53,19 @@ namespace Softphone
 
         public int SampleRate => _sampleRate;
 
-        public PortAudioAudioSource(int deviceIndex = -1, int sampleRate = 8000, int channels = 1, float gainMultiplier = 1.0f)
+        public PortAudioAudioSource(int deviceIndex = -1, int sampleRate = 8000, int channels = 1,
+            float gainMultiplier = 1.0f, AudioEncoder? encoder = null, int? preferredPayloadFormatId = null)
         {
             _deviceIndex = deviceIndex;
             _sampleRate = sampleRate == 16000 ? 16000 : 8000; // G.711 = 8 kHz, G.722 = 16 kHz
             _channels = Math.Max(1, channels);
             _gainMultiplier = Math.Max(1.0f, Math.Min(5.0f, gainMultiplier));
+            _encoder = encoder ?? new AudioEncoder();
             _frame = new short[_sampleRate / 50];
             _rateEnum = _sampleRate == 16000 ? AudioSamplingRatesEnum.Rate16KHz : AudioSamplingRatesEnum.Rate8KHz;
-            InitializeSupportedFormats();
-        }
-
-        private void InitializeSupportedFormats()
-        {
-            try
-            {
-                _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.PCMU, _sampleRate, 1));
-                _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.PCMA, _sampleRate, 1));
-            }
-            catch
-            {
-                _supportedFormats.Clear();
-                try { _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.PCMU, 8000, 1)); } catch { }
-            }
+            _supportedFormats = _encoder.SupportedFormats
+                .Where(format => format.Codec is AudioCodecsEnum.PCMA or AudioCodecsEnum.PCMU)
+                .OrderByDescending(format => format.FormatID == preferredPayloadFormatId).ToList();
         }
 
         public void RestrictFormats(Func<AudioFormat, bool> filter)
@@ -85,16 +77,8 @@ namespace Softphone
         {
             lock (_lock)
             {
-                try
-                {
-                    if (audioFormat.FormatID > 127)
-                    {
-                        _currentFormat = new AudioFormat(AudioCodecsEnum.PCMU, _sampleRate, 1);
-                        return;
-                    }
-                }
-                catch { }
-                _currentFormat = audioFormat;
+                _currentFormat = _supportedFormats.Any(format => format.Codec == audioFormat.Codec &&
+                    format.ClockRate == audioFormat.ClockRate) ? new NegotiatedFormat(audioFormat) : null;
             }
         }
 
@@ -198,6 +182,19 @@ namespace Softphone
                 try { handler.Invoke(_rateEnum, 20, mono); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[PortAudioSource] raw sample handler: {ex.Message}"); }
             }
+
+            var negotiated = _currentFormat;
+            if (negotiated == null || !HasEncodedAudioSubscribers())
+                return;
+
+            var format = negotiated.Value;
+            var pcm = PortAudioSink.Resample(mono, _sampleRate, format.ClockRate);
+            var encoded = _encoder.EncodeAudio(pcm, format);
+            if (encoded is { Length: > 0 })
+            {
+                OnAudioSourceEncodedSample?.Invoke((uint)(format.RtpClockRate / 50), encoded);
+                OnAudioSourceEncodedFrameReady?.Invoke(new EncodedAudioFrame(0, format, 20, encoded));
+            }
         }
 
         public Task PauseAudio() { _isPaused = true; return Task.CompletedTask; }
@@ -236,14 +233,7 @@ namespace Softphone
         public List<AudioFormat> GetAudioSourceFormats()
         {
             lock (_lock)
-            {
-                var safe = _supportedFormats.Where(f => { try { return f.FormatID <= 127 && f.ClockRate == _sampleRate; } catch { return false; } }).ToList();
-                if (safe.Count == 0)
-                {
-                    try { safe.Add(new AudioFormat(AudioCodecsEnum.PCMU, 8000, 1)); } catch { }
-                }
-                return safe;
-            }
+                return _supportedFormats.ToList();
         }
 
         public bool HasEncodedAudioSubscribers() => OnAudioSourceEncodedSample != null || OnAudioSourceEncodedFrameReady != null;

@@ -5200,6 +5200,10 @@ window.SoftphoneWebRtc = (function () {
             }
             
             const devices = await navigator.mediaDevices.enumerateDevices();
+            const activeCall = window._activeSession;
+            const activeInput = activeCall?.connection?.getSenders()
+                .find(sender => sender.track?.kind === 'audio')?.track?.getSettings()?.deviceId;
+            const activeOutput = document.getElementById('remoteAudio')?.sinkId || 'default';
             
             const audioInputs = [];
             const audioOutputs = [];
@@ -5209,13 +5213,15 @@ window.SoftphoneWebRtc = (function () {
                     audioInputs.push({
                         deviceId: device.deviceId,
                         label: device.label || `Microphone ${audioInputs.length + 1}`,
-                        groupId: device.groupId
+                        groupId: device.groupId,
+                        isCurrent: device.deviceId === activeInput
                     });
                 } else if (device.kind === 'audiooutput') {
                     audioOutputs.push({
                         deviceId: device.deviceId,
                         label: device.label || `Speaker ${audioOutputs.length + 1}`,
-                        groupId: device.groupId
+                        groupId: device.groupId,
+                        isCurrent: device.deviceId === activeOutput
                     });
                 }
             });
@@ -5250,14 +5256,15 @@ window.SoftphoneWebRtc = (function () {
     }
     
     // Переключение аудиоустройства
-    async function switchAudioDevice(inputDeviceId, outputDeviceId) {
+    async function switchAudioDevice(inputDeviceId, outputDeviceId, requestId) {
+        let success = false;
         try {
             if (!window._activeSession) {
                 console.warn('[WebRTC] switchAudioDevice: No active session');
                 sendEvent({
                     type: 'error',
                     data: {
-                        name: 'NoActiveSession',
+                        name: 'SwitchAudioDeviceError',
                         message: 'Cannot switch device: no active session',
                         phase: 'switchAudioDevice'
                     }
@@ -5273,7 +5280,7 @@ window.SoftphoneWebRtc = (function () {
                 sendEvent({
                     type: 'error',
                     data: {
-                        name: 'NoPeerConnection',
+                        name: 'SwitchAudioDeviceError',
                         message: 'Cannot switch device: no PeerConnection',
                         phase: 'switchAudioDevice'
                     }
@@ -5297,27 +5304,28 @@ window.SoftphoneWebRtc = (function () {
                     };
                     
                     const newStream = await navigator.mediaDevices.getUserMedia(constraints);
-                    console.log('[WebRTC] switchAudioDevice: Got new input stream');
-                    
-                    // Заменяем аудио треки в локальном потоке
-                    const oldTracks = session.localStream.getAudioTracks();
-                    oldTracks.forEach(track => {
-                        track.stop();
-                        session.localStream.removeTrack(track);
-                    });
-                    
-                    const newTracks = newStream.getAudioTracks();
-                    newTracks.forEach(track => {
-                        session.localStream.addTrack(track);
-                    });
-                    
-                    // Обновляем PeerConnection
-                    const senders = pc.getSenders();
-                    for (const sender of senders) {
-                        if (sender.track && sender.track.kind === 'audio') {
-                            await sender.replaceTrack(newTracks[0]);
-                            console.log('[WebRTC] switchAudioDevice: Replaced audio track in PeerConnection');
+                    try {
+                        const sender = pc.getSenders().find(item => item.track?.kind === 'audio');
+                        const newTrack = newStream.getAudioTracks()[0];
+                        if (window._activeSession !== session || !sender || !newTrack) {
+                            throw new Error('The active microphone is no longer available');
                         }
+                        const previousTrack = sender.track;
+                        newTrack.enabled = previousTrack.enabled;
+                        await sender.replaceTrack(newTrack);
+                        if (window._activeSession !== session) {
+                            throw new Error('The call ended while switching microphones');
+                        }
+                        if (session.localStream) {
+                            session.localStream.removeTrack(previousTrack);
+                            session.localStream.addTrack(newTrack);
+                        } else {
+                            session.localStream = newStream;
+                        }
+                        previousTrack.stop();
+                    } catch (error) {
+                        newStream.getTracks().forEach(track => track.stop());
+                        throw error;
                     }
                     
                     console.log(`[WebRTC] switchAudioDevice: Input device switched to ${inputDeviceId}`);
@@ -5331,16 +5339,17 @@ window.SoftphoneWebRtc = (function () {
                             phase: 'switchAudioDevice'
                         }
                     });
+                    return false;
                 }
             }
             
             // Переключение выходного устройства (динамика)
             // В WebRTC выходное устройство управляется через HTMLAudioElement.setSinkId()
-            if (outputDeviceId && outputDeviceId !== 'default') {
+            if (outputDeviceId) {
                 try {
                     const remoteAudio = document.getElementById('remoteAudio');
-                    if (remoteAudio && 'setSinkId' in remoteAudio) {
-                        await remoteAudio.setSinkId(outputDeviceId);
+                    if (window._activeSession === session && remoteAudio && 'setSinkId' in remoteAudio) {
+                        await remoteAudio.setSinkId(outputDeviceId === 'default' ? '' : outputDeviceId);
                         console.log(`[WebRTC] switchAudioDevice: Output device switched to ${outputDeviceId}`);
                         sendEvent({
                             type: 'audio_device_switched',
@@ -5359,6 +5368,7 @@ window.SoftphoneWebRtc = (function () {
                                 phase: 'switchAudioDevice'
                             }
                         });
+                        return false;
                     }
                 } catch (err) {
                     console.warn('[WebRTC] switchAudioDevice: Error switching output device:', err);
@@ -5369,10 +5379,12 @@ window.SoftphoneWebRtc = (function () {
                             message: `[WebRTC] switchAudioDevice output skipped: ${err.message}`
                         }
                     });
+                    return false;
                 }
             }
             
-            return true;
+            success = true;
+            return success;
         } catch (error) {
             console.error('[WebRTC] ERROR in switchAudioDevice:', error);
             sendEvent({
@@ -5385,6 +5397,10 @@ window.SoftphoneWebRtc = (function () {
                 }
             });
             return false;
+        } finally {
+            if (requestId) {
+                sendEvent({ type: 'audio_device_switch_result', data: { requestId, success } });
+            }
         }
     }
     

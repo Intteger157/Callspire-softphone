@@ -16,12 +16,14 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentIcons.Common;
+using Softphone.AppHost;
 
 namespace Softphone
 {
     public partial class SettingsWindow : Window
     {
         private bool _suppressRecordingToggleEvent = false;
+        private bool _updatingAppearance;
         private bool _suppressSecondaryTransportPersist;
         private CancellationTokenSource? _secondaryTransportReinitCts;
         private WebRtcStatusService? _webRtcStatusService;
@@ -104,9 +106,6 @@ namespace Softphone
             HookTurnStatusHandlers();
             
             ShowView(ConnectionSettingsView);
-            
-            // Откладываем загрузку аудиоустройств до перехода на вкладку Audio
-            // LoadAudioDevices() вызывается только при клике на AudioButton
             
             // Откладываем инициализацию WebRTC до перехода на вкладку Advanced
             // WebRTC инициализируется только при клике на AdvancedButton
@@ -800,6 +799,9 @@ namespace Softphone
 
         private void ShowView(FrameworkElement view)
         {
+            if (view != AudioSettingsView && _ringtonePreview != null)
+                StopRingtonePreview();
+
             ConnectionSettingsView.Visibility = Visibility.Collapsed;
             AudioSettingsView.Visibility = Visibility.Collapsed;
             GeneralSettingsView.Visibility = Visibility.Collapsed;
@@ -863,7 +865,7 @@ namespace Softphone
                         // возможно подключение еще инициализируется при старте приложения
                         // Показываем "Connecting..." вместо "Not configured"
                         WebRtcStatusTextBlock.Text = "WebRTC Status: Connecting...";
-                        WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                        WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                     }
                 }
             }
@@ -871,40 +873,24 @@ namespace Softphone
         
         private void UpdateButtonSelection(Button selectedButton)
         {
-            // FindResource бросает исключение, если ресурс не успел инициализироваться (например, при открытии About/Updates).
-            // TryFindResource позволяет отрисовать окно даже при проблемах со словарями темы.
-            var textSecondary = TryFindResource("TextSecondaryBrush") as System.Windows.Media.Brush
-                                ?? Application.Current?.TryFindResource("TextSecondaryBrush") as System.Windows.Media.Brush
-                                ?? System.Windows.Media.Brushes.Gray;
-            var accentBlue = TryFindResource("AccentBlueBrush") as System.Windows.Media.Brush
-                              ?? Application.Current?.TryFindResource("AccentBlueBrush") as System.Windows.Media.Brush
-                              ?? System.Windows.Media.Brushes.DodgerBlue;
-
-            // Сбрасываем выделение всех кнопок
-            ConnectionButton.Background = System.Windows.Media.Brushes.Transparent;
-            ConnectionButton.Foreground = textSecondary;
-            AudioButton.Background = System.Windows.Media.Brushes.Transparent;
-            AudioButton.Foreground = textSecondary;
-            GeneralButton.Background = System.Windows.Media.Brushes.Transparent;
-            GeneralButton.Foreground = textSecondary;
-            AppearanceButton.Background = System.Windows.Media.Brushes.Transparent;
-            AppearanceButton.Foreground = textSecondary;
-            AdvancedButton.Background = System.Windows.Media.Brushes.Transparent;
-            AdvancedButton.Foreground = textSecondary;
-            IntegrationsButton.Background = System.Windows.Media.Brushes.Transparent;
-            IntegrationsButton.Foreground = textSecondary;
-            AboutButton.Background = System.Windows.Media.Brushes.Transparent;
-            AboutButton.Foreground = textSecondary;
+            foreach (var button in new[] { ConnectionButton, AudioButton, GeneralButton, AppearanceButton,
+                                            AdvancedButton, IntegrationsButton, AboutButton })
+            {
+                button.Background = Brushes.Transparent;
+                button.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
+            }
 
             // Выделяем выбранную кнопку
             if (selectedButton != null)
             {
-                selectedButton.Background = accentBlue;
+                selectedButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
                 selectedButton.Foreground = System.Windows.Media.Brushes.White;
             }
         }
 
-        private void ConnectionButton_Click(object sender, RoutedEventArgs e)
+        private void ConnectionButton_Click(object sender, RoutedEventArgs e) => ShowConnectionSettings();
+
+        internal void ShowConnectionSettings()
         {
             UpdateButtonSelection(ConnectionButton);
             ShowView(ConnectionSettingsView);
@@ -913,12 +899,14 @@ namespace Softphone
             UpdateConnection2Status();
         }
 
-        private void AudioButton_Click(object sender, RoutedEventArgs e)
+        private void AudioButton_Click(object sender, RoutedEventArgs e) => ShowAudioSettings();
+
+        internal void ShowAudioSettings()
         {
             UpdateButtonSelection(AudioButton);
             ShowView(AudioSettingsView);
             // Загружаем аудиоустройства асинхронно только при первом переходе на вкладку Audio
-            if (MicrophoneComboBox.ItemsSource == null || MicrophoneComboBox.Items.Count == 0)
+            if (!_loadingAudioDevices && MicrophoneComboBox.ItemsSource == null)
             {
                 _ = LoadAudioDevicesAsync();
             }
@@ -2516,53 +2504,49 @@ namespace Softphone
 
         private void LoadAppearanceSettings()
         {
+            _updatingAppearance = true;
             try
             {
-                if (File.Exists(AppDataHelper.GetSettingsFilePath()))
+                var settings = AppDataHelper.LoadSettingsOrNew();
+                ThemeModeComboBox.SelectedIndex = ThemeService.ParseMode(settings.ThemeMode) switch
                 {
-                    string json = File.ReadAllText(AppDataHelper.GetSettingsFilePath());
-                    var settings = JsonConvert.DeserializeObject<AppSettings>(json);
-
-                    if (ThemeModeComboBox != null)
-                    {
-                        var mode = ThemeService.ParseMode(settings?.ThemeMode);
-                        ThemeModeComboBox.SelectedIndex = mode switch
-                        {
-                            Softphone.ThemeMode.Dark => 1,
-                            Softphone.ThemeMode.Light => 2,
-                            _ => 0
-                        };
-                    }
-                }
-                else
-                {
-                    if (ThemeModeComboBox != null)
-                    {
-                        ThemeModeComboBox.SelectedIndex = 0; // system
-                    }
-                }
+                    Softphone.ThemeMode.Dark => 1,
+                    Softphone.ThemeMode.Light => 2,
+                    _ => 0
+                };
+                ThemeBaseColorList.ItemsSource = ThemePalette.BaseColors;
+                ThemeAccentColorList.ItemsSource = ThemePalette.AccentColors;
+                ThemeBaseColorList.SelectedItem = ThemePalette.Resolve(ThemePalette.BaseColors, settings.ThemeBaseColor);
+                ThemeAccentColorList.SelectedItem = ThemePalette.Resolve(ThemePalette.AccentColors, settings.ThemeAccentColor);
             }
-            catch (Exception ex)
+            finally
             {
-                System.Diagnostics.Debug.WriteLine($"LoadAppearanceSettings: Error - {ex.Message}");
+                _updatingAppearance = false;
             }
         }
 
-        private void ApplyThemeButton_Click(object sender, RoutedEventArgs e)
+        private void AppearanceSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ThemeModeComboBox == null) return;
+            if (_updatingAppearance || !ReferenceEquals(e.OriginalSource, sender) ||
+                ThemeModeComboBox?.SelectedItem is not ComboBoxItem { Tag: string mode } ||
+                ThemeBaseColorList?.SelectedItem is not ThemeColorPreset baseColor ||
+                ThemeAccentColorList?.SelectedItem is not ThemeColorPreset accent)
+                return;
 
+            _updatingAppearance = true;
             try
             {
-                var selected = (ThemeModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "system";
-                var mode = ThemeService.ParseMode(selected);
-                ThemeService.SetConfiguredMode(mode);
-                
-                CustomMessageBox.Show("Theme applied successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information, this);
+                ThemePreferences.SetConfiguredAppearance(ThemeService.ParseMode(mode), baseColor.Key, accent.Key);
             }
             catch (Exception ex)
             {
-                CustomMessageBox.Show($"Error applying theme: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                LoadAppearanceSettings();
+                CustomMessageBox.Show($"Could not save your appearance settings.\n\n{ex.Message}",
+                    "Appearance", MessageBoxButton.OK, MessageBoxImage.Error, this);
+            }
+            finally
+            {
+                _updatingAppearance = false;
             }
         }
         
@@ -2700,7 +2684,9 @@ namespace Softphone
             // LoadGeneralSettings уже вызывается в ShowView, не нужно вызывать дважды
         }
 
-        private void IntegrationsButton_Click(object sender, RoutedEventArgs e)
+        private void IntegrationsButton_Click(object sender, RoutedEventArgs e) => ShowIntegrationsSettings();
+
+        internal void ShowIntegrationsSettings()
         {
             UpdateButtonSelection(IntegrationsButton);
             ShowView(IntegrationsSettingsView);
@@ -2772,6 +2758,7 @@ namespace Softphone
                     }
 
                     var updateWindow = new UpdateAvailableWindow(updateBundle, currentVersion);
+                    WindowWorkAreaHelper.CenterOverHost(updateWindow, this);
                     updateWindow.Show();
                     try
                     {
@@ -3204,23 +3191,23 @@ namespace Softphone
                     break;
                 case WebRtcConnectionStatus.InitializingWebView2:
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Initializing WebView2...";
-                    WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                    WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                     break;
                 case WebRtcConnectionStatus.InitializingJsSIP:
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Initializing JsSIP...";
-                    WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                    WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                     break;
                 case WebRtcConnectionStatus.ConnectingToWebSocket:
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Connecting to WebSocket...";
-                    WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                    WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                     break;
                 case WebRtcConnectionStatus.Connecting:
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Connecting...";
-                    WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                    WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                     break;
                 case WebRtcConnectionStatus.Connected:
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Connected";
-                    WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                    WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                     break;
                 case WebRtcConnectionStatus.Registered:
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Registered";
@@ -3464,7 +3451,7 @@ namespace Softphone
                 
                 // Показываем начальный статус
                 WebRtcStatusTextBlock.Text = "WebRTC Status: Testing connection...";
-                WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
                 SyncMainWebRtcStatusLabelFromLegacy();
                 
                 // Формируем конфиг
@@ -4618,381 +4605,172 @@ namespace Softphone
             }
         }
 
-        private async System.Threading.Tasks.Task LoadAudioDevicesAsync()
+        private bool _loadingAudioDevices;
+        private RingtoneService? _ringtonePreview;
+        private System.Windows.Threading.DispatcherTimer? _ringtonePreviewTimer;
+
+        private async Task LoadAudioDevicesAsync()
         {
+            _loadingAudioDevices = true;
+            SaveAudioSettingsButton.IsEnabled = false;
+            RingtonePreviewButton.IsEnabled = false;
             try
             {
-                // Показываем индикатор загрузки
-                Dispatcher.Invoke(() =>
-                {
-                    MicrophoneComboBox.IsEnabled = false;
-                    SpeakerComboBox.IsEnabled = false;
-                    if (RingtoneDeviceComboBox != null) RingtoneDeviceComboBox.IsEnabled = false;
-                    // Показываем placeholder во время загрузки
-                    var loadingPlaceholder = new List<AudioDeviceInfo> { new AudioDeviceInfo { Name = "Loading...", DeviceNumber = -1 } };
-                    MicrophoneComboBox.ItemsSource = loadingPlaceholder;
-                    SpeakerComboBox.ItemsSource = loadingPlaceholder;
-                });
-                
-                // Загружаем устройства в фоновом потоке параллельно
-                var microphonesTask = System.Threading.Tasks.Task.Run(() => AudioDeviceHelper.GetMicrophones());
-                var speakersTask = System.Threading.Tasks.Task.Run(() => AudioDeviceHelper.GetSpeakers());
-                var ringtoneDevicesTask = System.Threading.Tasks.Task.Run(() => RingtoneDeviceHelper.GetOutputDevices());
-                
-                // Ждем завершения обеих задач
-                await System.Threading.Tasks.Task.WhenAll(microphonesTask, speakersTask, ringtoneDevicesTask);
-                
-                var microphones = await microphonesTask;
-                var speakers = await speakersTask;
-                var ringtoneDevices = await ringtoneDevicesTask;
-                
-                // Обновляем UI в UI потоке
-                Dispatcher.Invoke(() =>
-                {
-                    MicrophoneComboBox.ItemsSource = microphones;
-                    SpeakerComboBox.ItemsSource = speakers;
-                    MicrophoneComboBox.IsEnabled = true;
-                    SpeakerComboBox.IsEnabled = true;
+                var microphones = Task.Run(AudioDeviceHelper.GetMicrophones);
+                var speakers = Task.Run(AudioDeviceHelper.GetSpeakers);
+                var ringtoneOutputs = Task.Run(RingtoneDeviceHelper.GetOutputDevices);
+                await Task.WhenAll(microphones, speakers, ringtoneOutputs);
+                if (!IsLoaded)
+                    return;
 
-                    if (RingtoneDeviceComboBox != null)
-                    {
-                        RingtoneDeviceComboBox.ItemsSource = ringtoneDevices;
-                        RingtoneDeviceComboBox.IsEnabled = true;
-                    }
-                    
-                    // Выбираем сохраненные устройства
-                    LoadAudioSettings();
-                });
+                var settings = AppDataHelper.LoadSettingsOrNew();
+                LoadSipDeviceChoices(MicrophoneComboBox, await microphones,
+                    settings.MicrophoneDeviceGuid, settings.MicrophoneDeviceNumber);
+                LoadSipDeviceChoices(SpeakerComboBox, await speakers,
+                    settings.SpeakerDeviceGuid, settings.SpeakerDeviceNumber);
+
+                var outputs = await ringtoneOutputs;
+                RingtoneDeviceComboBox.ItemsSource = outputs;
+                RingtoneDeviceComboBox.SelectedItem = outputs.FirstOrDefault(device =>
+                    device.Id == (settings.RingtoneOutputDeviceId ?? string.Empty)) ?? outputs[0];
+                RingtoneSoundComboBox.SelectedIndex = string.Equals(settings.RingtoneSoundMode, "tone",
+                    StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                RingtoneVolumeSlider.Value = Math.Clamp(settings.RingtoneVolume, 0, 1) * 100;
+                AudioSettingsStatus.Text = string.Empty;
             }
             catch (Exception ex)
             {
-                Dispatcher.Invoke(() =>
-                {
-                    MicrophoneComboBox.IsEnabled = true;
-                    SpeakerComboBox.IsEnabled = true;
-                    if (RingtoneDeviceComboBox != null) RingtoneDeviceComboBox.IsEnabled = true;
-                    CustomMessageBox.Show($"Error loading audio devices: {ex.Message}", "Error", 
-                        MessageBoxButton.OK, MessageBoxImage.Warning, this);
-                });
+                MainWindow.Log($"[SettingsWindow] Failed to load audio devices: {ex.Message}");
+                SetAudioSettingsStatus("Couldn’t load the audio devices.", isError: true);
             }
-        }
-        
-        private void LoadAudioDevices()
-        {
-            // Синхронная версия для обратной совместимости (если где-то еще используется)
-            _ = LoadAudioDevicesAsync();
-        }
-
-        private void LoadAudioSettings()
-        {
-            try
+            finally
             {
-                if (File.Exists(AppDataHelper.GetSettingsFilePath()))
-                {
-                    string json = File.ReadAllText(AppDataHelper.GetSettingsFilePath());
-                    var settings = JsonConvert.DeserializeObject<AppSettings>(json);
-                    
-                    if (settings != null)
-                    {
-                        // Выбираем микрофон
-                        if (MicrophoneComboBox.ItemsSource != null && 
-                            !string.IsNullOrEmpty(settings.MicrophoneDeviceGuid))
-                        {
-                            foreach (AudioDeviceInfo device in MicrophoneComboBox.ItemsSource)
-                            {
-                                if (device.Guid == settings.MicrophoneDeviceGuid)
-                                {
-                                    MicrophoneComboBox.SelectedItem = device;
-                                    break;
-                                }
-                            }
-                        }
-                        else if (MicrophoneComboBox.ItemsSource != null && MicrophoneComboBox.Items.Count > 0)
-                        {
-                            // Выбираем устройство по умолчанию, если ничего не выбрано
-                            MicrophoneComboBox.SelectedIndex = 0;
-                        }
-
-                        // Выбираем динамик
-                        if (SpeakerComboBox.ItemsSource != null && 
-                            !string.IsNullOrEmpty(settings.SpeakerDeviceGuid))
-                        {
-                            foreach (AudioDeviceInfo device in SpeakerComboBox.ItemsSource)
-                            {
-                                if (device.Guid == settings.SpeakerDeviceGuid)
-                                {
-                                    SpeakerComboBox.SelectedItem = device;
-                                    break;
-                                }
-                            }
-                        }
-                        else if (SpeakerComboBox.ItemsSource != null && SpeakerComboBox.Items.Count > 0)
-                        {
-                            // Выбираем устройство по умолчанию, если ничего не выбрано
-                            SpeakerComboBox.SelectedIndex = 0;
-                        }
-
-                        // Загружаем настройки кодеков
-                        if (AudioCodecComboBox != null)
-                        {
-                            string codec = settings.AudioCodec ?? "PCMU";
-                            foreach (ComboBoxItem item in AudioCodecComboBox.Items)
-                            {
-                                if (item.Tag?.ToString() == codec)
-                                {
-                                    AudioCodecComboBox.SelectedItem = item;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (SampleRateComboBox != null)
-                        {
-                            int sampleRate = settings.AudioSampleRate > 0 ? settings.AudioSampleRate : 16000;
-                            foreach (ComboBoxItem item in SampleRateComboBox.Items)
-                            {
-                                if (item.Tag != null && int.TryParse(item.Tag.ToString(), out int rate) && rate == sampleRate)
-                                {
-                                    SampleRateComboBox.SelectedItem = item;
-                                    break;
-                                }
-                            }
-                        }
-
-                        // Ringtone settings
-                        if (RingtoneSoundComboBox != null)
-                        {
-                            string mode = (settings.RingtoneSoundMode ?? "wav").Trim().ToLowerInvariant();
-                            foreach (ComboBoxItem item in RingtoneSoundComboBox.Items)
-                            {
-                                if ((item.Tag?.ToString() ?? "") == mode)
-                                {
-                                    RingtoneSoundComboBox.SelectedItem = item;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (RingtoneDeviceComboBox?.ItemsSource != null)
-                        {
-                            string selectedId = settings.RingtoneOutputDeviceId ?? "";
-                            foreach (RingtoneOutputDeviceInfo device in RingtoneDeviceComboBox.ItemsSource)
-                            {
-                                if ((device.Id ?? "") == selectedId)
-                                {
-                                    RingtoneDeviceComboBox.SelectedItem = device;
-                                    break;
-                                }
-                            }
-                            if (RingtoneDeviceComboBox.SelectedItem == null && RingtoneDeviceComboBox.Items.Count > 0)
-                            {
-                                RingtoneDeviceComboBox.SelectedIndex = 0; // default
-                            }
-                        }
-
-                        if (RingtoneVolumeSlider != null)
-                        {
-                            double v = settings.RingtoneVolume;
-                            if (v < 0) v = 0;
-                            if (v > 1) v = 1;
-                            RingtoneVolumeSlider.Value = v * 100.0;
-                        }
-                        if (RingtoneVolumeValueTextBlock != null && RingtoneVolumeSlider != null)
-                        {
-                            RingtoneVolumeValueTextBlock.Text = $"{(int)Math.Round(RingtoneVolumeSlider.Value)}%";
-                        }
-
-                        ApplyRingtoneSettingsLive(settings);
-                    }
-                }
-                else
-                {
-                    // Если файла настроек нет, выбираем устройства по умолчанию
-                    if (MicrophoneComboBox.ItemsSource != null && MicrophoneComboBox.Items.Count > 0)
-                    {
-                        MicrophoneComboBox.SelectedIndex = 0;
-                    }
-                    if (SpeakerComboBox.ItemsSource != null && SpeakerComboBox.Items.Count > 0)
-                    {
-                        SpeakerComboBox.SelectedIndex = 0;
-                    }
-
-                    if (RingtoneDeviceComboBox?.ItemsSource != null && RingtoneDeviceComboBox.Items.Count > 0)
-                    {
-                        RingtoneDeviceComboBox.SelectedIndex = 0;
-                    }
-                    if (RingtoneVolumeSlider != null)
-                    {
-                        RingtoneVolumeSlider.Value = 70;
-                    }
-                    if (RingtoneVolumeValueTextBlock != null)
-                    {
-                        RingtoneVolumeValueTextBlock.Text = "70%";
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                CustomMessageBox.Show($"Error loading audio settings: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                _loadingAudioDevices = false;
+                SaveAudioSettingsButton.IsEnabled = true;
+                RingtonePreviewButton.IsEnabled = true;
             }
         }
+
+        private static void LoadSipDeviceChoices(
+            ComboBox comboBox, List<AudioDeviceInfo> devices, string? savedGuid, int? savedNumber)
+        {
+            var defaultDevice = new AudioDeviceInfo { Name = "System default", DeviceNumber = -1 };
+            devices.Insert(0, defaultDevice);
+            comboBox.ItemsSource = devices;
+            comboBox.SelectedItem = string.IsNullOrEmpty(savedGuid)
+                ? (savedNumber.HasValue ? devices.FirstOrDefault(device => device.DeviceNumber == savedNumber) : defaultDevice)
+                : devices.FirstOrDefault(device => device.Guid == savedGuid)
+                    ?? devices.FirstOrDefault(device => device.DeviceNumber == savedNumber);
+        }
+
+        private string SelectedRingtoneMode =>
+            (RingtoneSoundComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "wav";
+
+        private float SelectedRingtoneVolume => (float)(RingtoneVolumeSlider.Value / 100);
 
         private void SaveAudioSettingsButton_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                // Загружаем существующие настройки
-                AppSettings settings;
-                if (File.Exists(AppDataHelper.GetSettingsFilePath()))
+                var mic = MicrophoneComboBox.SelectedItem as AudioDeviceInfo;
+                var speaker = SpeakerComboBox.SelectedItem as AudioDeviceInfo;
+                var ringtoneOutput = RingtoneDeviceComboBox.SelectedItem as RingtoneOutputDeviceInfo;
+                AppSettings? saved = null;
+                AppDataHelper.UpdateSettings(settings =>
                 {
-                    string json = File.ReadAllText(AppDataHelper.GetSettingsFilePath());
-                    settings = JsonConvert.DeserializeObject<AppSettings>(json) ?? new AppSettings();
-                }
-                else
-                {
-                    settings = new AppSettings();
-                }
-
-                // Сохраняем выбранные аудиоустройства
-                if (MicrophoneComboBox.SelectedItem is AudioDeviceInfo mic)
-                {
-                    settings.MicrophoneDeviceGuid = mic.Guid;
-                    settings.MicrophoneDeviceNumber = mic.DeviceNumber;
-                }
-
-                if (SpeakerComboBox.SelectedItem is AudioDeviceInfo speaker)
-                {
-                    settings.SpeakerDeviceGuid = speaker.Guid;
-                    settings.SpeakerDeviceNumber = speaker.DeviceNumber;
-                }
-
-                // Сохраняем настройки кодеков
-                if (AudioCodecComboBox?.SelectedItem is ComboBoxItem codecItem && codecItem.Tag != null)
-                {
-                    settings.AudioCodec = codecItem.Tag.ToString() ?? "PCMU";
-                }
-
-                if (SampleRateComboBox?.SelectedItem is ComboBoxItem sampleRateItem && sampleRateItem.Tag != null)
-                {
-                    if (int.TryParse(sampleRateItem.Tag.ToString(), out int sampleRate))
+                    if (mic != null)
                     {
-                        settings.AudioSampleRate = sampleRate;
+                        settings.MicrophoneDeviceGuid = mic.DeviceNumber >= 0 ? mic.Guid : null;
+                        settings.MicrophoneDeviceNumber = mic.DeviceNumber >= 0 ? mic.DeviceNumber : null;
                     }
-                }
+                    if (speaker != null)
+                    {
+                        settings.SpeakerDeviceGuid = speaker.DeviceNumber >= 0 ? speaker.Guid : null;
+                        settings.SpeakerDeviceNumber = speaker.DeviceNumber >= 0 ? speaker.DeviceNumber : null;
+                    }
+                    if (ringtoneOutput != null)
+                        settings.RingtoneOutputDeviceId = string.IsNullOrEmpty(ringtoneOutput.Id) ? null : ringtoneOutput.Id;
 
-                // Ringtone settings
-                if (RingtoneDeviceComboBox?.SelectedItem is RingtoneOutputDeviceInfo ringDev)
+                    settings.RingtoneVolume = RingtoneVolumeSlider.Value / 100;
+                    settings.RingtoneSoundMode = SelectedRingtoneMode;
+                    saved = settings;
+                });
+
+                if (saved != null)
                 {
-                    settings.RingtoneOutputDeviceId = string.IsNullOrWhiteSpace(ringDev.Id) ? null : ringDev.Id;
+                    TryGetMainWindow()?.ApplySipAudioDevices(saved.MicrophoneDeviceNumber, saved.SpeakerDeviceNumber);
+                    RingtoneService.Instance.Configure(saved.RingtoneOutputDeviceId, SelectedRingtoneVolume, saved.RingtoneSoundMode);
+                    HoldMusicService.Instance.Configure(saved.RingtoneOutputDeviceId, SelectedRingtoneVolume);
                 }
-                if (RingtoneVolumeSlider != null)
-                {
-                    settings.RingtoneVolume = Math.Max(0.0, Math.Min(1.0, RingtoneVolumeSlider.Value / 100.0));
-                }
-                if (RingtoneSoundComboBox?.SelectedItem is ComboBoxItem soundItem && soundItem.Tag != null)
-                {
-                    settings.RingtoneSoundMode = soundItem.Tag.ToString() ?? "wav";
-                }
-
-                // Сохраняем в файл
-                string settingsJson = JsonConvert.SerializeObject(settings, Formatting.Indented);
-                File.WriteAllText(AppDataHelper.GetSettingsFilePath(), settingsJson);
-
-                ApplyRingtoneSettingsLive(settings);
-
-                CustomMessageBox.Show("Audio settings saved!", "Success", 
-                    MessageBoxButton.OK, MessageBoxImage.Information, this);
+                SetAudioSettingsStatus("Saved. SIP devices apply from the next call.");
             }
             catch (Exception ex)
             {
-                CustomMessageBox.Show($"Error saving audio settings: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error, this);
+                MainWindow.Log($"[SettingsWindow] Failed to save audio settings: {ex.Message}");
+                SetAudioSettingsStatus("Couldn’t save the audio settings.", isError: true);
             }
         }
 
-        private void ApplyRingtoneSettingsLive(AppSettings settings)
+        private void RingtonePreviewButton_Click(object sender, RoutedEventArgs e)
         {
-            try
+            if (_ringtonePreview != null)
             {
-                float volume = (float)Math.Max(0.0, Math.Min(1.0, settings.RingtoneVolume));
-                RingtoneService.Instance.Configure(settings.RingtoneOutputDeviceId, volume, settings.RingtoneSoundMode);
-                HoldMusicService.Instance.Configure(settings.RingtoneOutputDeviceId, volume);
+                StopRingtonePreview();
+                return;
             }
-            catch
+
+            var output = RingtoneDeviceComboBox.SelectedItem as RingtoneOutputDeviceInfo;
+            _ringtonePreview = new RingtoneService();
+            _ringtonePreview.Configure(output?.Id, SelectedRingtoneVolume, SelectedRingtoneMode);
+            if (!_ringtonePreview.TryStart())
             {
-                // best-effort
+                StopRingtonePreview();
+                SetAudioSettingsStatus("Couldn’t play the ringtone. Check the output device.", isError: true);
+                return;
             }
+
+            AudioSettingsStatus.Text = string.Empty;
+            RingtonePreviewButton.Content = "Stop preview";
+            _ringtonePreviewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _ringtonePreviewTimer.Tick += (_, _) => StopRingtonePreview();
+            _ringtonePreviewTimer.Start();
         }
 
-        private void MicrophoneComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void StopRingtonePreview()
         {
-            // Можно добавить тестирование микрофона здесь
+            _ringtonePreviewTimer?.Stop();
+            _ringtonePreviewTimer = null;
+            _ringtonePreview?.Dispose();
+            _ringtonePreview = null;
+            RingtonePreviewButton.Content = "Preview";
         }
 
-        private void SpeakerComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void AudioSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            // Можно добавить тестирование динамика здесь
-        }
+            if (AudioSettingsStatus != null)
+                AudioSettingsStatus.Text = string.Empty;
 
-        private void AudioCodecComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            // Можно добавить информацию о выбранном кодеке
-        }
-
-        private void SampleRateComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            // Можно добавить информацию о выбранной частоте дискретизации
-        }
-
-        private void RingtoneDeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            try
-            {
-                string? id = (RingtoneDeviceComboBox?.SelectedItem as RingtoneOutputDeviceInfo)?.Id;
-                float volume = (float)Math.Max(0.0, Math.Min(1.0, (RingtoneVolumeSlider?.Value ?? 70) / 100.0));
-                string mode = ((RingtoneSoundComboBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "wav");
-                RingtoneService.Instance.Configure(id, volume, mode);
-            }
-            catch
-            {
-                // ignore
-            }
+            if (_ringtonePreview != null && (sender == RingtoneDeviceComboBox || sender == RingtoneSoundComboBox))
+                StopRingtonePreview();
         }
 
         private void RingtoneVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            try
-            {
-                if (RingtoneVolumeValueTextBlock != null)
-                {
-                    RingtoneVolumeValueTextBlock.Text = $"{(int)Math.Round(e.NewValue)}%";
-                }
+            if (RingtoneVolumeValueTextBlock != null)
+                RingtoneVolumeValueTextBlock.Text = $"{(int)Math.Round(e.NewValue)}%";
+            if (AudioSettingsStatus != null)
+                AudioSettingsStatus.Text = string.Empty;
 
-                string? id = (RingtoneDeviceComboBox?.SelectedItem as RingtoneOutputDeviceInfo)?.Id;
-                float volume = (float)Math.Max(0.0, Math.Min(1.0, e.NewValue / 100.0));
-                string mode = ((RingtoneSoundComboBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "wav");
-                RingtoneService.Instance.Configure(id, volume, mode);
-            }
-            catch
-            {
-                // ignore
-            }
+            if (_ringtonePreview != null)
+                _ringtonePreview.Configure((RingtoneDeviceComboBox.SelectedItem as RingtoneOutputDeviceInfo)?.Id,
+                    SelectedRingtoneVolume, SelectedRingtoneMode);
         }
 
-        private void RingtoneSoundComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void SetAudioSettingsStatus(string message, bool isError = false)
         {
-            try
-            {
-                string mode = ((RingtoneSoundComboBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "wav");
-                string? id = (RingtoneDeviceComboBox?.SelectedItem as RingtoneOutputDeviceInfo)?.Id;
-                float volume = (float)Math.Max(0.0, Math.Min(1.0, (RingtoneVolumeSlider?.Value ?? 70) / 100.0));
-                RingtoneService.Instance.Configure(id, volume, mode);
-            }
-            catch
-            {
-                // ignore
-            }
+            AudioSettingsStatus.SetResourceReference(TextBlock.ForegroundProperty,
+                isError ? "ConnectionAttentionBrush" : "TextSecondaryBrush");
+            AudioSettingsStatus.Text = message;
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
@@ -5002,6 +4780,7 @@ namespace Softphone
 
         protected override void OnClosed(EventArgs e)
         {
+            StopRingtonePreview();
             try
             {
                 _secondaryTransportReinitCts?.Cancel();
@@ -5185,6 +4964,10 @@ namespace Softphone
                 {
                     var mainWindow = Application.Current.MainWindow as MainWindow;
                     mainWindow?.InitializeMikoPbxCdrService(settings);
+                }
+                else if (Application.Current.MainWindow is MainWindow mainWindowToRefresh)
+                {
+                    mainWindowToRefresh.RefreshProfileGatewayAfterSettingsChange();
                 }
 
                 CheckMikoPbxCdrConnectionStatus();

@@ -129,10 +129,10 @@
 
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBlueBrush}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBlueBrush}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                         </Trigger>
                         <Trigger Property="HasItems" Value="False">
                             <Setter TargetName="Popup" Property="MinHeight" Value="36"/>

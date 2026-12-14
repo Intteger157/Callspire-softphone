@@ -107,7 +107,7 @@
             </Border>
 
             <!-- Content -->
-            <Grid Grid.Row="1" Margin="24,24,24,40">
+            <Grid x:Name="CallContent" Grid.Row="1" Margin="24,24,24,40">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -116,8 +116,9 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
+                <StackPanel x:Name="CallSummary" Grid.Row="0">
                 <!-- Phone Number -->
-                <TextBlock Grid.Row="0" Name="CallerNameTextBlock"
+                <TextBlock Name="CallerNameTextBlock"
                           Text="Unknown (555-0199)" 
                           Foreground="{DynamicResource TextPrimaryBrush}"
                           FontSize="28"
@@ -128,21 +129,29 @@
                           Margin="0,16,0,8"/>
 
                 <!-- Call Status + Timer -->
-                <StackPanel Grid.Row="1"
+                <StackPanel x:Name="CallStatusPanel"
                             HorizontalAlignment="Center"
                             Margin="0,0,0,24">
-                    <TextBlock Name="CallStatusTextBlock"
-                              Text="Calling"
-                              Foreground="{DynamicResource TextSecondaryBrush}"
-                              FontSize="16"
-                              FontWeight="SemiBold"
-                              HorizontalAlignment="Center"
-                              TextAlignment="Center"
-                              TextWrapping="Wrap"
-                              MaxWidth="340"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="InlineCallStatusDot" Width="7" Height="7" CornerRadius="4"
+                                Margin="0,7,8,0" VerticalAlignment="Top" Visibility="Collapsed"/>
+                        <TextBlock Grid.Column="1" Name="CallStatusTextBlock"
+                                  Text="Calling"
+                                  Foreground="{DynamicResource CallStatusMutedBrush}"
+                                  FontSize="16"
+                                  FontWeight="SemiBold"
+                                  HorizontalAlignment="Center"
+                                  TextAlignment="Center"
+                                  TextWrapping="Wrap"
+                                  MaxWidth="340"/>
+                    </Grid>
                     <TextBlock Name="CallTimerTextBlock"
                               Text=""
-                              Foreground="{DynamicResource AccentGreenBrush}"
+                              Foreground="{DynamicResource CallStatusGreenBrush}"
                               FontSize="18"
                               FontWeight="SemiBold"
                               HorizontalAlignment="Center"
@@ -151,7 +160,7 @@
                                 Visibility="Collapsed"
                                 HorizontalAlignment="Center"
                                 Margin="0,10,0,0">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <StackPanel x:Name="LinkQualityHeading" Orientation="Horizontal" HorizontalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,8,1">
                                 <Border Name="LinkQualityBar1" Width="4" Height="7" CornerRadius="1" Margin="1,0" VerticalAlignment="Bottom"/>
                                 <Border Name="LinkQualityBar2" Width="4" Height="10" CornerRadius="1" Margin="1,0" VerticalAlignment="Bottom"/>
@@ -172,7 +181,19 @@
                                    TextWrapping="Wrap"
                                    MaxWidth="320"
                                    Margin="0,2,0,0"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                   Foreground="{DynamicResource CallStatusMutedBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+                    <StackPanel x:Name="CallCrmPanel" Visibility="Collapsed">
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+                                Margin="0,0,0,12"/>
+                        <TextBlock Text="amoCRM" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock x:Name="CallCrmContact" FontSize="16" FontWeight="SemiBold"
+                                   Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock x:Name="CallCrmDeal" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
                     </StackPanel>
                 </StackPanel>
 
@@ -218,12 +239,12 @@
                 </Grid>
 
                 <!-- Кнопки управления вызовом (всегда внизу) -->
-                <StackPanel Grid.Row="3"
-                            Name="ControlButtonsPanel"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Bottom"
-                            Margin="0,0,0,16">
+                <UniformGrid Grid.Row="3"
+                             Name="ControlButtonsPanel"
+                             Rows="1"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Bottom"
+                             Margin="0,0,0,16">
 
                     <Button Name="MuteButton"
                             Style="{DynamicResource CallControlButton}"
@@ -291,7 +312,73 @@
 
                     </Button>
 
-                </StackPanel>
+                </UniformGrid>
+
+                <Popup x:Name="CallAudioPopup" Placement="Bottom"
+                       PlacementTarget="{Binding ElementName=SpeakerButton}"
+                       StaysOpen="False" AllowsTransparency="True" VerticalOffset="7">
+                    <Border x:Name="CallAudioPanel" Width="286" Padding="12" CornerRadius="10" Focusable="True"
+                            Background="{DynamicResource PopupBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1" SnapsToDevicePixels="True" KeyboardNavigation.TabNavigation="Cycle"
+                            PreviewKeyDown="CallAudioPanel_PreviewKeyDown">
+                        <Border.Resources>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="7,4"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent"
+                                                    BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="12"
+                                                           TextTrimming="CharacterEllipsis" Foreground="{TemplateBinding Foreground}"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                            <Style TargetType="ListBox">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Margin" Value="0,3,0,0"/>
+                                <Setter Property="MaxHeight" Value="84"/>
+                                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+                            </Style>
+                        </Border.Resources>
+                        <StackPanel>
+                            <TextBlock Text="Audio devices" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <StackPanel x:Name="CallAudioChoices" Margin="0,10,0,0" Visibility="Collapsed">
+                                <TextBlock Text="Microphone" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ListBox x:Name="CallAudioMicrophones" AutomationProperties.Name="Microphone"
+                                         SelectionChanged="CallAudioDevice_SelectionChanged"/>
+                                <TextBlock x:Name="CallAudioNoMicrophones" Text="No microphones found" FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                <TextBlock Text="Speaker" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ListBox x:Name="CallAudioSpeakers" AutomationProperties.Name="Speaker"
+                                         SelectionChanged="CallAudioDevice_SelectionChanged"/>
+                                <TextBlock x:Name="CallAudioNoSpeakers" Text="No speakers found" FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="CallAudioStatus" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                </Popup>
 
                 <!-- Hang Up Button (всегда внизу) -->
                 <Button Grid.Row="4" Name="HangupButton"

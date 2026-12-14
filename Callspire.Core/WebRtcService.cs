@@ -37,6 +37,7 @@ namespace Softphone
         public string DeviceId { get; set; } = "";
         public string Label { get; set; } = "";
         public string Kind { get; set; } = ""; // "audioinput" или "audiooutput"
+        public bool IsCurrent { get; set; }
     }
 
     /// <summary>
@@ -1821,7 +1822,8 @@ namespace Softphone
                                             {
                                                 DeviceId = GetAsString(deviceIdEl) ?? "",
                                                 Label = GetAsString(labelEl) ?? "Unknown",
-                                                Kind = "audioinput"
+                                                Kind = "audioinput",
+                                                IsCurrent = input.TryGetProperty("isCurrent", out var current) && current.ValueKind == JsonValueKind.True
                                             });
                                         }
                                     }
@@ -1837,26 +1839,27 @@ namespace Softphone
                                             {
                                                 DeviceId = GetAsString(deviceIdEl) ?? "",
                                                 Label = GetAsString(labelEl) ?? "Unknown",
-                                                Kind = "audiooutput"
+                                                Kind = "audiooutput",
+                                                IsCurrent = output.TryGetProperty("isCurrent", out var current) && current.ValueKind == JsonValueKind.True
                                             });
                                         }
                                     }
                                 }
                             }
                             
-                            tcs.SetResult(devices);
+                            tcs.TrySetResult(devices);
                         }
                         catch (Exception ex)
                         {
                             AppLog.Log($"[WebRtcService] EnumerateAudioDevicesAsync: Error parsing devices: {ex.Message}");
-                            tcs.SetResult(devices);
+                            tcs.TrySetResult(devices);
                         }
                     }
-                    else if (dto.Type == "error")
+                    else if (dto.Type == "error" && dto.Phase == "enumerateAudioDevices")
                     {
                         if (handler != null) Event -= handler;
                         AppLog.Log($"[WebRtcService] EnumerateAudioDevicesAsync: Error from JS: {dto.Message ?? "unknown"}");
-                        tcs.SetResult(devices);
+                        tcs.TrySetResult(devices);
                     }
                 };
                 
@@ -1885,20 +1888,32 @@ namespace Softphone
             }
         }
 
-        public async Task SwitchAudioDeviceAsync(string? inputDeviceId, string? outputDeviceId)
+        public async Task<bool> SwitchAudioDeviceAsync(string? inputDeviceId, string? outputDeviceId)
         {
             if (_engine == null || !_engine.IsInitialized)
             {
                 AppLog.Log("[WebRtcService] SwitchAudioDeviceAsync: Engine not initialized");
-                return;
+                return false;
             }
 
+            var requestId = Guid.NewGuid().ToString("N");
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnSwitchResult(WebRtcEventDto dto)
+            {
+                if (dto.Type == "audio_device_switch_result" && dto.Data is { ValueKind: JsonValueKind.Object } data &&
+                    data.TryGetProperty("requestId", out var id) && id.ValueKind == JsonValueKind.String && id.ValueEquals(requestId) &&
+                    data.TryGetProperty("success", out var success))
+                    completion.TrySetResult(success.ValueKind == JsonValueKind.True);
+            }
+
+            Event += OnSwitchResult;
             try
             {
                 var cmd = new Dictionary<string, object>
                 {
                     { "cmd", "switchAudioDevice" },
-                    { "slot", _slot }
+                    { "slot", _slot },
+                    { "requestId", requestId }
                 };
                 if (!string.IsNullOrEmpty(inputDeviceId))
                 {
@@ -1910,11 +1925,16 @@ namespace Softphone
                 }
                 
                 await _engine.SendAsync(cmd);
-                AppLog.Log($"[WebRtcService] SwitchAudioDeviceAsync: Switch command sent (input={inputDeviceId ?? "null"}, output={outputDeviceId ?? "null"})");
+                return await completion.Task.WaitAsync(TimeSpan.FromSeconds(8));
             }
             catch (Exception ex)
             {
                 AppLog.Log($"[WebRtcService] SwitchAudioDeviceAsync: ERROR - {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                Event -= OnSwitchResult;
             }
         }
 

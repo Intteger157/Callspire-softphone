@@ -60,7 +60,7 @@ namespace Softphone
             {
                 case MessageBoxImage.Information:
                     IconSymbol.Symbol = Symbol.Info;
-                    IconSymbol.Foreground = (SolidColorBrush)FindResource("AccentBlueBrush");
+                    IconSymbol.SetResourceReference(ForegroundProperty, "AccentTextBrush");
                     break;
                 case MessageBoxImage.Warning:
                     IconSymbol.Symbol = Symbol.Warning;
@@ -72,11 +72,11 @@ namespace Softphone
                     break;
                 case MessageBoxImage.Question:
                     IconSymbol.Symbol = Symbol.QuestionCircle;
-                    IconSymbol.Foreground = (SolidColorBrush)FindResource("AccentBlueBrush");
+                    IconSymbol.SetResourceReference(ForegroundProperty, "AccentTextBrush");
                     break;
                 default:
                     IconSymbol.Symbol = Symbol.Info;
-                    IconSymbol.Foreground = (SolidColorBrush)FindResource("AccentBlueBrush");
+                    IconSymbol.SetResourceReference(ForegroundProperty, "AccentTextBrush");
                     break;
             }
 

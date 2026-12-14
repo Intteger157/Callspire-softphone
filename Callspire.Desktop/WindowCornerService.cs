@@ -8,16 +8,8 @@ namespace Softphone
 {
     internal static class WindowCornerService
     {
-        // Windows 11+ only: DWMWA_WINDOW_CORNER_PREFERENCE = 33
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-
-        private enum DwmWindowCornerPreference
-        {
-            Default = 0,
-            DoNotRound = 1,
-            Round = 2,
-            RoundSmall = 3
-        }
+        private const int DWMWCP_ROUND = 2;
 
         [DllImport("dwmapi.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -34,8 +26,8 @@ namespace Softphone
                 var hwnd = new WindowInteropHelper(window).Handle;
                 if (hwnd == IntPtr.Zero) return;
 
-                int value = (int)DwmWindowCornerPreference.Round;
-                _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref value, sizeof(int));
+                int preference = DWMWCP_ROUND;
+                _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
             }
             catch
             {

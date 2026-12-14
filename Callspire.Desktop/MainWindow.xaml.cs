@@ -76,18 +76,13 @@ namespace Softphone
         private List<string> _allowedCallerIds = new List<string>();
         private List<CallerIdItem> _callerIdItems = new List<CallerIdItem>();
         private readonly SemaphoreSlim _callerIdLoadSemaphore = new SemaphoreSlim(1, 1);
+        private Task? _initialCallerIdLoad;
         private System.Threading.Timer? _callerIdListRetryTimer;
 
         /// <summary>Runtime transport last known to be active (WebRtc/Sip). Used for WebView crash recovery.</summary>
         private string? _lastActiveMainTransport;
         private static readonly TimeSpan _callerIdRetryFirst = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan _callerIdRetryInterval = TimeSpan.FromMinutes(1);
-        // Browser click-to-call: prevent delayed/duplicate auto-calls when WebRTC isn't ready yet.
-        private readonly object _pendingBrowserCallLock = new object();
-        private CancellationTokenSource? _pendingBrowserCallCts;
-        private int _pendingBrowserCallSeq = 0;
-        private DateTime _pendingBrowserCallCreatedUtc = DateTime.MinValue;
-        private const int PendingBrowserCallTtlSeconds = 90;
         /// <summary>When both lines are configured, wait up to this long before auto-picking a single connection (click-to-call).</summary>
         private const int ConnectionReadyWaitSeconds = 20;
         /// <summary>When main is ready, don't block outbound calls longer than this waiting for secondary.</summary>
@@ -196,36 +191,10 @@ namespace Softphone
             }
             catch { }
             
-            // Устанавливаем фон окна сразу после инициализации, чтобы избежать белой полосы сверху
-            try
-            {
-                if (Application.Current?.TryFindResource("BackgroundDarkBrush") is System.Windows.Media.Brush brush)
-                {
-                    this.Background = brush;
-                }
-            }
-            catch { }
-            
-            // Также устанавливаем фон в SourceInitialized, чтобы он точно был установлен до показа окна
-            this.SourceInitialized += (s, e) =>
-            {
-                try
-                {
-                    if (Application.Current?.TryFindResource("BackgroundDarkBrush") is System.Windows.Media.Brush brush)
-                    {
-                        this.Background = brush;
-                    }
-                }
-                catch { }
-            };
-            
             ShowView(DialerView);
 
             InitializeStatisticsFilters();
 
-            // Centralized Win10/Wpf vs Win11/DWM native appearance.
-            // Примечание: для стандартных анимаций минимизации используем SingleBorderWindow на обеих версиях Windows.
-            // NativeWindowAppearanceManager настроит AllowsTransparency соответственно версии ОС.
             NativeWindowAppearanceManager.Attach(this);
             
             // Устанавливаем начальный статус
@@ -274,9 +243,6 @@ namespace Softphone
                 }
             });
             
-            // Пытаемся подключиться и проверяем статус подключения
-            _ = TryConnectAndCheckStatus();
-            
             // Регистрируем протокол callspire:// при первом запуске (если еще не зарегистрирован)
             _ = Task.Run(() =>
             {
@@ -319,10 +285,10 @@ namespace Softphone
                 // Same for the provisioning URL, which may have arrived before
                 // MainWindow existed (fresh install from a browser click).
                 var pendingProv = app?.GetPendingProvision();
-                if (pendingProv.HasValue)
-                {
-                    _ = HandleProvisionTokenAsync(pendingProv.Value.tokenId, pendingProv.Value.proxy);
-                }
+                if (pendingProv != null)
+                    HandleProvisionLink(pendingProv);
+
+                TryShowConnectionSetupOnStartup();
             }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             
             // Предварительно инициализируем WebView2 Environment только если WebRTC реально включен.
@@ -334,6 +300,7 @@ namespace Softphone
             
             // Подписываемся на Loaded для инициализации singleton WebView2
             Loaded += MainWindow_Loaded;
+            Loaded += (_, _) => StartProfileGatewayMonitor();
 
             // КРИТИЧНО: Обработка закрытия окна - предотвращаем закрытие приложения при активных звонках
             Closing += MainWindow_Closing;
@@ -380,8 +347,7 @@ namespace Softphone
                 // Активируем окно звонка, если оно существует
                 if (existingCallWindow != null)
                 {
-                    existingCallWindow.Activate();
-                    existingCallWindow.BringIntoView();
+                    existingCallWindow.FocusCall();
                 }
                 
                 return;
@@ -755,7 +721,9 @@ namespace Softphone
             Log("[MainWindow] MainWindow_Loaded: Scheduling connection initialization...");
             Dispatcher.BeginInvoke(new System.Action(async () =>
             {
-                await EnsureGatewayTurnSyncedBeforeConnectAsync();
+                var secondaryConnection = InitializeSecondConnectionAsync();
+                using var gatewaySyncTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                await EnsureGatewayTurnSyncedBeforeConnectAsync(gatewaySyncTimeout.Token);
 
                 // Инициализируем основное подключение в соответствии с режимом
                 if (ShouldUseWebRtc())
@@ -771,18 +739,14 @@ namespace Softphone
                     await TryConnectFromSettings();
                 }
                 
-                // Параллельно основному подключению инициализируем дополнительное подключение (SIP-only)
-                // Оно работает независимо от режима основного подключения
-                // Инициализируется только если в настройках заполнены данные для второго подключения
-                Log("[MainWindow] MainWindow_Loaded: Initializing second connection (SIP-only) in parallel...");
-                await InitializeSecondConnectionAsync();
+                await secondaryConnection;
                 
                 // Обновляем все статусы после инициализации подключений
                 UpdateConnectionStatus();
             }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
         
-        private async Task<bool> EnsureGatewayTurnSyncedBeforeConnectAsync()
+        private async Task<bool> EnsureGatewayTurnSyncedBeforeConnectAsync(CancellationToken cancellationToken = default)
         {
             try
             {
@@ -800,7 +764,7 @@ namespace Softphone
                 if (_mikoPbxCdrService == null)
                     return false;
 
-                bool changed = await GatewayTurnSync.TrySyncAsync(_mikoPbxCdrService, settings, settingsPath);
+                bool changed = await GatewayTurnSync.TrySyncAsync(_mikoPbxCdrService, settings, settingsPath, cancellationToken);
                 if (changed)
                 {
                     Dispatcher.Invoke(() =>
@@ -812,6 +776,11 @@ namespace Softphone
                         await TryReinitializeMainWebRtcAfterTurnSyncAsync(settingsPath);
                 }
                 return changed;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                Log("[PBX Gateway] TURN sync timed out; using saved settings for startup.");
+                return false;
             }
             catch (Exception ex)
             {
@@ -1908,175 +1877,7 @@ namespace Softphone
         // WindowChrome теперь обрабатывает изменение размера автоматически
         // Удалены все кастомные resize grips и Win32 API вызовы
 
-        private async System.Threading.Tasks.Task TryConnectAndCheckStatus()
-        {
-            try
-            {
-                // Проверяем, включен ли WebRTC режим
-                bool useWebRtc = ShouldUseWebRtc();
-                
-                // Проверяем настройки подключения в зависимости от режима
-                bool hasConnectionSettings = false;
-                string settingsFilePath = AppDataHelper.GetSettingsFilePath();
-                
-                if (File.Exists(settingsFilePath))
-                {
-                    string json = File.ReadAllText(settingsFilePath);
-                    var settings = JsonConvert.DeserializeObject<AppSettings>(json);
-                    string? sipPassword = SipPasswordProvider.GetPassword(settings);
-                    string? mainRtcPass = SipPasswordProvider.GetMainWebRtcPassword(settings);
-                    string? mainRtcUser = AppSettings.EffectiveMainWebRtcUsername(settings);
-                    
-                    if (useWebRtc)
-                    {
-                        // Для WebRTC проверяем WebRTC настройки (отдельные учётные данные или legacy SIP)
-                        hasConnectionSettings = settings != null && 
-                            !string.IsNullOrEmpty(settings.WebRtcWsUri) && 
-                            !string.IsNullOrEmpty(mainRtcUser) && 
-                            !string.IsNullOrEmpty(mainRtcPass);
-                    }
-                    else
-                    {
-                        // Для SIP проверяем SIP настройки
-                        hasConnectionSettings = settings != null && 
-                            !string.IsNullOrEmpty(settings.SipServer) && 
-                            !string.IsNullOrEmpty(settings.SipUsername) && 
-                            !string.IsNullOrEmpty(sipPassword);
-                    }
-                }
-                
-                // Если нет настроек подключения, показываем сообщение сразу
-                if (!hasConnectionSettings)
-                {
-                    await System.Threading.Tasks.Task.Delay(300); // Небольшая задержка для загрузки UI
-                    Dispatcher.Invoke(() =>
-                    {
-                        var result = CustomMessageBox.Show(
-                            "You are not connected to the PBX server.\n\nClick OK to open connection settings.",
-                            "Connection Required",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Information,
-                            this
-                        );
-                        
-                        // При нажатии OK открываем окно настроек
-                        if (result == MessageBoxResult.OK)
-                        {
-                            OpenSettingsWindow();
-                        }
-                    });
-                    return;
-                }
-                
-                if (useWebRtc)
-                {
-                    // Если WebRTC включен, проверяем статус WebRTC вместо SIP
-                    // Даем больше времени на инициализацию WebRTC (может занять до 10-15 секунд)
-                    // Проверяем статус несколько раз с интервалами, чтобы не показывать окно слишком рано
-                    for (int i = 0; i < 15; i++) // Проверяем до 15 секунд
-                    {
-                        await System.Threading.Tasks.Task.Delay(1000);
-                        
-                        // Обновляем статус подключения (он может меняться через события WebRTC)
-                        Dispatcher.Invoke(() =>
-                        {
-                            UpdateConnectionStatus();
-                        });
-                        
-                        // Проверяем, готов ли WebRTC
-                        bool webRtcReady = false;
-                        try
-                        {
-                            var webRtcService = WebRtcService.Main;
-                            webRtcReady = webRtcService != null && webRtcService.IsReadyForCalls;
-                        }
-                        catch
-                        {
-                            webRtcReady = false;
-                        }
-                        
-                        if (webRtcReady)
-                        {
-                            // WebRTC готов - обновляем статус и выходим без показа окна
-                            Dispatcher.Invoke(() =>
-                            {
-                                UpdateConnectionStatus();
-                            });
-                            Log("[MainWindow] TryConnectAndCheckStatus: WebRTC is ready, no dialog needed");
-                            return; // Не показываем окно, если WebRTC готов
-                        }
-                    }
-                    
-                    // Если после всех проверок WebRTC все еще не готов, показываем сообщение
-                    // Но только если статус действительно "Not connected" (не "Initializing..." или "Connecting...")
-                    Dispatcher.Invoke(() =>
-                    {
-                        bool isConnected = IsConnected;
-                        string currentStatus = MainStatusTextBlock?.Text ?? "";
-                        
-                        // Не показываем окно, если идет инициализация или подключение
-                        bool isInitializing = currentStatus.Contains("Initializing") || 
-                                            currentStatus.Contains("Connecting") ||
-                                            currentStatus.Contains("Connected to WebRTC");
-                        
-                        if (!isConnected && !isInitializing)
-                        {
-                            // WebRTC не готов и не идет инициализация - показываем сообщение
-                            var result = CustomMessageBox.Show(
-                                "WebRTC is not ready. Please check your WebRTC settings.\n\nClick OK to open settings.",
-                                "WebRTC Connection Required",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Information,
-                                this
-                            );
-                            
-                            if (result == MessageBoxResult.OK)
-                            {
-                                OpenSettingsWindow();
-                            }
-                        }
-                        
-                        // Обновляем статус и состояние кнопки
-                        UpdateConnectionStatus();
-                    });
-                    return;
-                }
-                
-                // SIP: не вызываем TryConnectFromSettings() здесь — это делает MainWindow_Loaded
-                // (DispatcherPriority.ApplicationIdle). Иначе два параллельных ConnectWithSettings ломают
-                // транспорт, долго грузят UI-поток и дают «зависание» при старте.
-                await System.Threading.Tasks.Task.Delay(2500);
-                
-                // Проверяем, подключены ли мы
-                if (!IsConnected)
-                {
-                    // Показываем сообщение сразу
-                    Dispatcher.Invoke(() =>
-                    {
-                        var result = CustomMessageBox.Show(
-                            "You are not connected to the PBX server.\n\nClick OK to open connection settings.",
-                            "Connection Required",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Information,
-                            this
-                        );
-                        
-                        // При нажатии OK открываем окно настроек
-                        if (result == MessageBoxResult.OK)
-                        {
-                            OpenSettingsWindow();
-                        }
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                // Игнорируем ошибки при проверке подключения
-                Log($"[MainWindow] Error checking connection status: {ex.Message}");
-            }
-        }
-        
-        private void OpenSettingsWindow()
+        private void OpenSettingsWindow(bool showAudio = false, bool showIntegrations = false, bool showConnections = false)
         {
             // Если окно настроек уже открыто — просто поднимаем его.
             var existing = Application.Current?.Windows.OfType<SettingsWindow>().FirstOrDefault();
@@ -2089,6 +1890,12 @@ namespace Softphone
                     existing.Activate();
                     existing.Focus();
                     existing.SyncKommoGatewayModuleFromMain();
+                    if (showAudio)
+                        existing.ShowAudioSettings();
+                    if (showIntegrations)
+                        existing.ShowIntegrationsSettings();
+                    if (showConnections)
+                        existing.ShowConnectionSettings();
                 }
                 catch { }
                 return;
@@ -2099,6 +1906,12 @@ namespace Softphone
             // Немодально: главное окно остается доступным.
             CenterNonOwnedWindowOverThis(settingsWindow);
             settingsWindow.Show();
+            if (showAudio)
+                settingsWindow.ShowAudioSettings();
+            if (showIntegrations)
+                settingsWindow.ShowIntegrationsSettings();
+            if (showConnections)
+                settingsWindow.ShowConnectionSettings();
             try
             {
                 settingsWindow.Activate();
@@ -2333,11 +2146,14 @@ namespace Softphone
 
         private void ShowView(Grid view)
         {
-            DialerView.Visibility = Visibility.Collapsed;
-            HistoryView.Visibility = Visibility.Collapsed;
-            StatisticsView.Visibility = Visibility.Collapsed;
-
-            view.Visibility = Visibility.Visible;
+            CloseProfileMenu();
+            if (view != DialerView)
+                CancelBrowserCall();
+            if (view != HistoryView)
+                CloseHistoryClearOverlay(restoreFocus: false);
+            DialerWorkspace.Visibility = view == DialerView ? Visibility.Visible : Visibility.Collapsed;
+            HistoryView.Visibility = view == HistoryView ? Visibility.Visible : Visibility.Collapsed;
+            StatisticsView.Visibility = view == StatisticsView ? Visibility.Visible : Visibility.Collapsed;
             
             // Обновляем выделение кнопок в зависимости от активного вида
             UpdateButtonSelection(view);
@@ -2347,28 +2163,28 @@ namespace Softphone
         {
             // Сбрасываем выделение всех кнопок
             DialerButton.Background = System.Windows.Media.Brushes.Transparent;
-            DialerButton.Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
+            DialerButton.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
             
             HistoryButton.Background = System.Windows.Media.Brushes.Transparent;
-            HistoryButton.Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
+            HistoryButton.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
 
             StatisticsButton.Background = System.Windows.Media.Brushes.Transparent;
-            StatisticsButton.Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
+            StatisticsButton.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
             
             // Выделяем активную кнопку
             if (activeView == DialerView)
             {
-                DialerButton.Background = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                DialerButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
                 DialerButton.Foreground = System.Windows.Media.Brushes.White;
             }
             else if (activeView == HistoryView)
             {
-                HistoryButton.Background = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                HistoryButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
                 HistoryButton.Foreground = System.Windows.Media.Brushes.White;
             }
             else if (activeView == StatisticsView)
             {
-                StatisticsButton.Background = (System.Windows.Media.Brush)FindResource("AccentBlueBrush");
+                StatisticsButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
                 StatisticsButton.Foreground = System.Windows.Media.Brushes.White;
             }
         }
@@ -2858,163 +2674,13 @@ namespace Softphone
             BindCallHistory(history);
         }
 
-        /// <summary>
-        /// Привязывает коллекцию звонков к UI.
-        /// </summary>
-        private void BindCallHistory(System.Collections.Generic.List<CallHistoryItem> history)
-        {
-            if (HistoryFilterHintTextBlock != null)
-            {
-                if (!string.IsNullOrWhiteSpace(_historyFilterCaption))
-                {
-                    HistoryFilterHintTextBlock.Text = $"Filtered view: {_historyFilterCaption}";
-                    HistoryFilterHintTextBlock.Visibility = Visibility.Visible;
-                }
-                else
-                {
-                    HistoryFilterHintTextBlock.Visibility = Visibility.Collapsed;
-                }
-            }
-
-            if (history.Count == 0)
-            {
-                HistoryItemsControl.ItemsSource = null;
-                EmptyHistoryTextBlock.Visibility = Visibility.Visible;
-                return;
-            }
-
-            EmptyHistoryTextBlock.Visibility = Visibility.Collapsed;
-            
-            // Преобразуем в формат для отображения
-            var displayItems = history.Select(call => new
-            {
-                PhoneNumberDisplay = call.PhoneNumber,
-                PhoneNumber = call.PhoneNumber,
-                TransportLabel = call.Transport == CallTransport.WebRtc ? "WebRTC" : "SIP",
-                TransportBrush = call.Transport == CallTransport.WebRtc
-                    ? new SolidColorBrush(Color.FromRgb(37, 99, 235))   // синий для WebRTC
-                    : new SolidColorBrush(Color.FromRgb(16, 185, 129)), // зелёный для SIP
-                Status = CallStatusPresentation.FormatSummary(call),
-                StatusColor = CallStatusPresentation.GetForegroundBrush(call),
-                CallTimeText = call.CallTime.ToString("yyyy-MM-dd HH:mm:ss"),
-                DurationText = call.Duration.HasValue 
-                    ? $"{call.Duration.Value.Minutes:D2}:{call.Duration.Value.Seconds:D2}" 
-                    : "-",
-                CallDirectionIcon = call.IsIncoming ? "CallInbound" : "CallOutbound",
-                CallDirectionColor = call.IsIncoming 
-                    ? new SolidColorBrush(Color.FromRgb(59, 130, 246)) // Blue for incoming
-                    : new SolidColorBrush(Color.FromRgb(34, 197, 94)), // Green for outgoing
-                CallItem = call // Сохраняем полный объект для доступа к деталям
-            }).ToList();
-
-            HistoryItemsControl.ItemsSource = displayItems;
-        }
-
-        private void ClearHistoryButton_Click(object sender, RoutedEventArgs e)
-        {
-            var result = CustomMessageBox.Show("Are you sure you want to clear all call history?", 
-                "Clear History", MessageBoxButton.YesNo, MessageBoxImage.Question, this);
-            
-            if (result == MessageBoxResult.Yes)
-            {
-                _callHistoryService.ClearHistory();
-                LoadCallHistory();
-            }
-        }
-
         private void HistoryItem_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ClickCount == 2 && sender is Border border && border.Tag != null)
+            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 &&
+                sender is Border { Tag: CallHistoryItem callItem })
             {
-                // Получаем объект с данными из Tag
-                var dataContext = border.DataContext;
-                if (dataContext != null)
-                {
-                    // Используем рефлексию для получения CallItem
-                    var callItemProperty = dataContext.GetType().GetProperty("CallItem");
-                    if (callItemProperty != null)
-                    {
-                        var callItem = callItemProperty.GetValue(dataContext) as CallHistoryItem;
-                        if (callItem != null)
-                        {
-                            ShowCallDetailsWindow(callItem);
-                        }
-                    }
-                }
-            }
-        }
-
-        private async void CallFromHistoryButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button button && button.Tag is string phoneNumber)
-            {
-                // КРИТИЧНО: Отключаем кнопку сразу, чтобы предотвратить множественные клики
-                button.IsEnabled = false;
-                try
-                {
-                    _allowNextProgrammaticCall = true;
-                    // КРИТИЧНО: Проверяем наличие активного вызова перед созданием нового
-                    var existingCallWindow = CallHandlingHelpers.FindExistingCallWindow();
-                    if (existingCallWindow != null)
-                    {
-                        MainWindow.Log($"[MainWindow] CallFromHistoryButton_Click: Active call window already exists, ignoring call to {phoneNumber}");
-                        CustomMessageBox.Show(
-                            "Another call is already in progress. Please end the current call before making a new one.",
-                            "Call In Progress",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Warning,
-                            this);
-                        // Активируем существующее окно звонка
-                        existingCallWindow.Activate();
-                        existingCallWindow.BringIntoView();
-                        return;
-                    }
-
-                    // Проверяем состояние WebRTC и SIP сервисов
-                    bool useWebRtc = ShouldUseWebRtc();
-                    if (useWebRtc)
-                    {
-                        if (CallHandlingHelpers.IsWebRtcCallActive())
-                        {
-                            MainWindow.Log($"[MainWindow] CallFromHistoryButton_Click: WebRTC call is active, ignoring call to {phoneNumber}");
-                            CustomMessageBox.Show(
-                                "A WebRTC call is already in progress. Please end the current call before making a new one.",
-                                "Call In Progress",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Warning,
-                                this);
-                            return;
-                        }
-                    }
-                    else
-                    {
-                        if (_sipService != null && _sipService.IsInCall)
-                        {
-                            MainWindow.Log($"[MainWindow] CallFromHistoryButton_Click: SIP call is active, ignoring call to {phoneNumber}");
-                            CustomMessageBox.Show(
-                                "A SIP call is already in progress. Please end the current call before making a new one.",
-                                "Call In Progress",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Warning,
-                                this);
-                            return;
-                        }
-                    }
-
-                    // ВАЖНО: Сразу инициируем звонок, не переключаясь на главный экран
-                    // Это соответствует ожидаемому поведению пользователя
-                    await PerformCall(phoneNumber, leadId: null, forceCallerIdSelection: true);
-                }
-                finally
-                {
-                    // Включаем кнопку обратно после завершения (если звонок не был создан)
-                    // Если звонок был создан, кнопка будет включена после завершения звонка
-                    var checkCallWindow = CallHandlingHelpers.FindExistingCallWindow();
-                    if (checkCallWindow == null)
-                    {
-                        button.IsEnabled = true;
-                    }
-                }
+                e.Handled = true;
+                ShowCallDetailsWindow(callItem);
             }
         }
 
@@ -3023,33 +2689,35 @@ namespace Softphone
             OpenSettingsWindow();
         }
 
-        private async void MainRefreshButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (MainRefreshButton?.IsEnabled == false || MainStatusTextBlock == null) return;
-            MainRefreshButton!.IsEnabled = false;
-            try
-            {
-                MainStatusTextBlock.Text = "Reconnecting...";
-                await ReconnectFromSettingsAsync();
-            }
-            finally
-            {
-                if (MainRefreshButton != null) MainRefreshButton.IsEnabled = true;
-            }
-        }
+        private bool _profileMainReconnecting;
+        private bool _profileSecondaryReconnecting;
 
-        private async void SecondaryRefreshButton_Click(object sender, RoutedEventArgs e)
+        private async Task RefreshPhoneConnectionAsync(bool secondary)
         {
-            if (SecondaryRefreshButton?.IsEnabled == false || SecondaryStatusTextBlock == null) return;
-            SecondaryRefreshButton!.IsEnabled = false;
+            var status = secondary ? SecondaryStatusTextBlock : MainStatusTextBlock;
+            if (secondary ? _profileSecondaryReconnecting : _profileMainReconnecting)
+                return;
+
+            if (secondary)
+                _profileSecondaryReconnecting = true;
+            else
+                _profileMainReconnecting = true;
             try
             {
-                SecondaryStatusTextBlock.Text = "Reconnecting...";
-                await InitializeSecondConnectionAsync();
+                status.Text = "Reconnecting...";
+                UpdateProfileReconnectButtons();
+                if (secondary)
+                    await InitializeSecondConnectionAsync();
+                else
+                    await ReconnectFromSettingsAsync();
             }
             finally
             {
-                if (SecondaryRefreshButton != null) SecondaryRefreshButton.IsEnabled = true;
+                if (secondary)
+                    _profileSecondaryReconnecting = false;
+                else
+                    _profileMainReconnecting = false;
+                UpdateConnectionStatus();
             }
         }
 
@@ -3161,6 +2829,12 @@ namespace Softphone
         }
 
         public event Action<string>? OnConnectionStatusChanged;
+
+        internal void ApplySipAudioDevices(int? microphone, int? speaker)
+        {
+            _sipService?.ChangeAudioDevices(microphone, speaker);
+            _sipService2?.ChangeAudioDevices(microphone, speaker);
+        }
 
         public async System.Threading.Tasks.Task ReconnectFromSettingsAsync()
         {
@@ -3652,7 +3326,8 @@ namespace Softphone
         /// When both main and secondary are configured, wait until both register (or timeout).
         /// Prevents click-to-call from using whichever line connects first.
         /// </summary>
-        private async Task WaitForConfiguredConnectionsAsync(CancellationToken cancellationToken = default)
+        private async Task WaitForConfiguredConnectionsAsync(
+            CancellationToken cancellationToken = default, bool waitForSingleSipConnection = false)
         {
             AppSettings? settings = null;
             try
@@ -3666,10 +3341,13 @@ namespace Softphone
                 Log($"[MainWindow] WaitForConfiguredConnections: settings read error: {ex.Message}");
             }
 
-            if (!IsSecondaryConfiguredInSettings(settings))
+            bool secondaryConfigured = IsSecondaryConfiguredInSettings(settings);
+            bool waitForMainSip = waitForSingleSipConnection && !ShouldUseWebRtcForConnection(secondary: false)
+                && !string.IsNullOrWhiteSpace(settings?.SipServer) && !string.IsNullOrWhiteSpace(settings.SipUsername);
+            if (!secondaryConfigured && !waitForMainSip)
                 return;
 
-            if (_sipService2 == null && !ShouldUseWebRtcForConnection(secondary: true))
+            if (secondaryConfigured && _sipService2 == null && !ShouldUseWebRtcForConnection(secondary: true))
             {
                 try
                 {
@@ -3689,9 +3367,9 @@ namespace Softphone
 
                 bool mainReady = IsMainConnectionReady();
                 bool secondaryReady = IsSecondConnectionConnected();
-                if (mainReady && secondaryReady)
+                if (mainReady && (!secondaryConfigured || secondaryReady))
                 {
-                    Log("[MainWindow] WaitForConfiguredConnections: both connections ready.");
+                    Log("[MainWindow] WaitForConfiguredConnections: configured connections ready.");
                     return;
                 }
 
@@ -3776,7 +3454,7 @@ namespace Softphone
             if (existingCallWindow != null)
             {
                 // Проверяем, действительно ли окно активно (не закрывается)
-                bool isWindowActive = existingCallWindow.IsLoaded && existingCallWindow.IsVisible && !existingCallWindow.IsClosing();
+                bool isWindowActive = existingCallWindow.IsCallPresented && !existingCallWindow.IsClosing();
                 string connectionName = (serviceToUse == _sipService2) ? "Secondary" : "Main";
                 if (isWindowActive)
                 {
@@ -3916,8 +3594,7 @@ namespace Softphone
                     MessageBoxImage.Warning,
                     this);
                 // Активируем существующее окно звонка
-                existingCallWindow.Activate();
-                existingCallWindow.BringIntoView();
+                existingCallWindow.FocusCall();
                 return;
             }
 
@@ -3931,7 +3608,7 @@ namespace Softphone
             if (existingCallWindow != null)
             {
                 MainWindow.Log($"[MainWindow] SplitCallPrimary_Click: Active call window already exists, ignoring call");
-                existingCallWindow.Activate();
+                existingCallWindow.FocusCall();
                 return;
             }
 
@@ -3953,7 +3630,7 @@ namespace Softphone
             if (existingCallWindow != null)
             {
                 MainWindow.Log($"[MainWindow] SplitCallSecondary_Click: Active call window already exists, ignoring call");
-                existingCallWindow.Activate();
+                existingCallWindow.FocusCall();
                 return;
             }
 
@@ -4034,9 +3711,9 @@ namespace Softphone
         private void ApplyConnectionStatusLabelText(string mainDisplayName, string secondaryDisplayName)
         {
             if (MainConnectionStatusLabelTextBlock != null)
-                MainConnectionStatusLabelTextBlock.Text = $"{mainDisplayName}:";
+                MainConnectionStatusLabelTextBlock.Text = mainDisplayName;
             if (SecondaryConnectionStatusLabelTextBlock != null)
-                SecondaryConnectionStatusLabelTextBlock.Text = $"{secondaryDisplayName}:";
+                SecondaryConnectionStatusLabelTextBlock.Text = secondaryDisplayName;
         }
 
         /// <summary>
@@ -4189,6 +3866,7 @@ namespace Softphone
                     string? token = cdrParams.ContainsKey("token") ? cdrParams["token"] : null;
                     if (!string.IsNullOrEmpty(token))
                     {
+                        WindowForegroundHelper.RequestUserAttention(this);
                         HandleCdrAuthToken(token);
                     }
                     return;
@@ -4196,17 +3874,7 @@ namespace Softphone
 
                 if (uri.Host == "provision")
                 {
-                    var provParams = ParseQueryString(uri.Query);
-                    string? tokenId = provParams.ContainsKey("token") ? provParams["token"] : null;
-                    string? proxy = provParams.ContainsKey("proxy") ? provParams["proxy"] : null;
-                    if (!string.IsNullOrEmpty(tokenId) && !string.IsNullOrEmpty(proxy))
-                    {
-                        _ = HandleProvisionTokenAsync(tokenId, proxy);
-                    }
-                    else
-                    {
-                        Log("[MainWindow] provision URL missing token or proxy");
-                    }
+                    HandleProvisionLink(protocolUrl);
                     return;
                 }
 
@@ -4241,15 +3909,22 @@ namespace Softphone
                     var normalized = NormalizePhoneForDial(phoneNumber);
                     var key = $"{normalized}|{(leadId.HasValue ? leadId.Value.ToString() : "")}";
                     var nowUtc = DateTime.UtcNow;
+                    bool duplicate;
                     lock (_protocolDedupeLock)
                     {
-                        if (_lastProtocolCallKey == key && (nowUtc - _lastProtocolCallUtc) <= _protocolCallDedupeWindow)
+                        duplicate = _lastProtocolCallKey == key && (nowUtc - _lastProtocolCallUtc) <= _protocolCallDedupeWindow;
+                        if (!duplicate)
                         {
-                            Log($"[MainWindow] Protocol call deduped: key='{key}', window={_protocolCallDedupeWindow.TotalSeconds:0}s");
-                            return;
+                            _lastProtocolCallKey = key;
+                            _lastProtocolCallUtc = nowUtc;
                         }
-                        _lastProtocolCallKey = key;
-                        _lastProtocolCallUtc = nowUtc;
+                    }
+                    if (duplicate)
+                    {
+                        Log($"[MainWindow] Protocol call deduped: key='{key}', window={_protocolCallDedupeWindow.TotalSeconds:0}s");
+                        if (CallHandlingHelpers.FindExistingCallWindow() is CallWindow existingCall && !existingCall.IsClosing())
+                            existingCall.FocusCall(requestAttention: true);
+                        return;
                     }
                 }
                 catch { }
@@ -4298,171 +3973,12 @@ namespace Softphone
             return result;
         }
         
-        /// <summary>
-        /// Инициирует звонок из браузера AmoCRM с указанным номером и leadId
-        /// </summary>
-        public async void InitiateCallFromBrowser(string phoneNumber, long? leadId = null)
-        {
-            Log($"[MainWindow] InitiateCallFromBrowser called: phone={phoneNumber}, leadId={leadId}");
-
-            var activeCallWindow = CallHandlingHelpers.FindExistingCallWindow();
-            if (activeCallWindow != null && !activeCallWindow.IsClosing())
-            {
-                Log($"[MainWindow] InitiateCallFromBrowser skipped: call already active ({activeCallWindow.CallRemoteNumber})");
-                WindowForegroundHelper.RequestUserAttention(this);
-                WindowForegroundHelper.ShowAboveAll(activeCallWindow, this);
-                return;
-            }
-
-            WindowForegroundHelper.BeginElevatedForegroundSession(this);
-            try
-            {
-                await InitiateCallFromBrowserCoreAsync(phoneNumber, leadId);
-            }
-            catch (Exception ex)
-            {
-                Log($"[MainWindow] InitiateCallFromBrowser failed: {ex.Message}");
-            }
-            finally
-            {
-                WindowForegroundHelper.ForceReleaseElevatedForeground(this);
-            }
-        }
-
-        private async System.Threading.Tasks.Task InitiateCallFromBrowserCoreAsync(string phoneNumber, long? leadId)
-        {
-            // BeginElevatedForegroundSession already raised MainWindow; avoid RequestUserAttention
-            // here — its delayed Topmost reset would re-pin MainWindow on top after the session ends.
-
-            // Cancel any previously queued "call when ready" request.
-            int mySeq;
-            CancellationToken myToken;
-            lock (_pendingBrowserCallLock)
-            {
-                try { _pendingBrowserCallCts?.Cancel(); } catch { }
-                try { _pendingBrowserCallCts?.Dispose(); } catch { }
-                _pendingBrowserCallCts = new CancellationTokenSource();
-                _pendingBrowserCallSeq++;
-                mySeq = _pendingBrowserCallSeq;
-                myToken = _pendingBrowserCallCts.Token;
-                _pendingBrowserCallCreatedUtc = DateTime.UtcNow;
-            }
-            
-            // Если используется WebRTC, ждем его готовности перед инициацией звонка
-            if (ShouldUseWebRtc())
-            {
-                Log("[MainWindow] WebRTC mode detected, waiting for WebRTC to be ready...");
-                
-                // Ждем готовности WebRTC до 30 секунд
-                int maxWaitSeconds = 30;
-                int waitedSeconds = 0;
-                
-                while (!WebRtcService.Main.IsReadyForCalls && waitedSeconds < maxWaitSeconds)
-                {
-                    await Task.Delay(500); // Проверяем каждые 500мс
-                    waitedSeconds += 1;
-                    
-                    if (waitedSeconds % 5 == 0)
-                    {
-                        Log($"[MainWindow] Still waiting for WebRTC... ({waitedSeconds}/{maxWaitSeconds}s)");
-                    }
-                }
-                
-                if (!WebRtcService.Main.IsReadyForCalls)
-                {
-                    Log("[MainWindow] WebRTC not ready after waiting, showing error");
-                    CustomMessageBox.Show(
-                        "WebRTC service is not ready yet. Please wait for initialization to complete.\n\n" +
-                        "The call will be initiated automatically once WebRTC is ready.",
-                        "WebRTC Initializing",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information,
-                        this);
-                    
-                    // Продолжаем ждать в фоне и инициируем звонок когда будет готово
-                    _ = Task.Run(async () =>
-                    {
-                        while (!WebRtcService.Main.IsReadyForCalls)
-                        {
-                            if (myToken.IsCancellationRequested)
-                            {
-                                Log($"[MainWindow] Pending browser call cancelled (seq={mySeq}).");
-                                return;
-                            }
-
-                            // Drop very old pending requests to avoid surprise re-dials later.
-                            DateTime createdUtc;
-                            lock (_pendingBrowserCallLock) { createdUtc = _pendingBrowserCallCreatedUtc; }
-                            if (createdUtc != DateTime.MinValue &&
-                                (DateTime.UtcNow - createdUtc).TotalSeconds > PendingBrowserCallTtlSeconds)
-                            {
-                                Log($"[MainWindow] Pending browser call expired (seq={mySeq}, ttl={PendingBrowserCallTtlSeconds}s).");
-                                return;
-                            }
-
-                            await Task.Delay(1000);
-                        }
-                        
-                        await Dispatcher.InvokeAsync(async () =>
-                        {
-                            if (myToken.IsCancellationRequested)
-                            {
-                                Log($"[MainWindow] Pending browser call cancelled before invoke (seq={mySeq}).");
-                                return;
-                            }
-
-                            // If a call is already active, do not auto-trigger a new one.
-                            if (CallHandlingHelpers.FindExistingCallWindow() != null)
-                            {
-                                Log($"[MainWindow] Pending browser call skipped: call already active (seq={mySeq}).");
-                                return;
-                            }
-
-                            // Only run the most recent pending request.
-                            lock (_pendingBrowserCallLock)
-                            {
-                                if (mySeq != _pendingBrowserCallSeq)
-                                {
-                                    Log($"[MainWindow] Pending browser call superseded (seq={mySeq}, latest={_pendingBrowserCallSeq}).");
-                                    return;
-                                }
-                            }
-
-                            Log("[MainWindow] WebRTC is now ready, initiating call from browser");
-                            WindowForegroundHelper.BeginElevatedForegroundSession(this);
-                            try
-                            {
-                                await WaitForConfiguredConnectionsAsync(myToken).ConfigureAwait(false);
-                                _allowNextProgrammaticCall = true;
-                                await PerformCall(phoneNumber, leadId, forceCallerIdSelection: true);
-                            }
-                            finally
-                            {
-                                WindowForegroundHelper.ForceReleaseElevatedForeground(this);
-                            }
-                        });
-                    });
-                    return;
-                }
-                
-                Log("[MainWindow] WebRTC is ready, proceeding with call");
-            }
-
-            await WaitForConfiguredConnectionsAsync(myToken).ConfigureAwait(false);
-
-            _allowNextProgrammaticCall = true;
-            if (Dispatcher.CheckAccess())
-                await PerformCall(phoneNumber, leadId, forceCallerIdSelection: true).ConfigureAwait(true);
-            else
-                await Dispatcher.InvokeAsync(() => PerformCall(phoneNumber, leadId, forceCallerIdSelection: true)).Task.Unwrap().ConfigureAwait(false);
-        }
-        
-        private async System.Threading.Tasks.Task PerformCall(string number, long? leadId = null, bool forceCallerIdSelection = false)
+        private async System.Threading.Tasks.Task PerformCall(string number, long? leadId = null)
         {
             if (!Dispatcher.CheckAccess())
             {
                 await Dispatcher.InvokeAsync(async () =>
-                    await PerformCall(number, leadId, forceCallerIdSelection)).Task.Unwrap();
+                    await PerformCall(number, leadId)).Task.Unwrap();
                 return;
             }
 
@@ -4472,11 +3988,7 @@ namespace Softphone
                 return;
             }
 
-            // Starting a call cancels any pending delayed browser auto-call.
-            lock (_pendingBrowserCallLock)
-            {
-                try { _pendingBrowserCallCts?.Cancel(); } catch { }
-            }
+            CancelBrowserCall();
 
             // Guard: avoid unexpected re-dials not tied to user input.
             // If something calls PerformCall() from a background path, require a recent input event.
@@ -4506,8 +4018,7 @@ namespace Softphone
                     MessageBoxImage.Warning,
                     this);
                 // Активируем существующее окно звонка
-                existingCallWindow.Activate();
-                existingCallWindow.BringIntoView();
+                existingCallWindow.FocusCall();
                 return;
             }
 
@@ -4530,7 +4041,7 @@ namespace Softphone
 
             if (hasMainConnectionConfigured && hasSecondaryConnectionConfigured)
             {
-                await WaitForConfiguredConnectionsAsync().ConfigureAwait(false);
+                await WaitForConfiguredConnectionsAsync();
             }
 
             string? mainStatus = null;
@@ -4654,7 +4165,7 @@ namespace Softphone
                 bool shouldPromptCallerId =
                     canSelectCallerId &&
                     _callerIdItems.Count > 1 &&
-                    (forceCallerIdSelection || string.IsNullOrWhiteSpace(currentSelectedCallerId));
+                    string.IsNullOrWhiteSpace(currentSelectedCallerId);
 
                 if (shouldPromptCallerId)
                 {
@@ -4788,6 +4299,12 @@ namespace Softphone
 
         private async System.Threading.Tasks.Task PerformCallWithConnection(string number, long? leadId, ConnectionSelectionWindow.ConnectionType connectionType, string? selectedOutboundCallerIdForOriginate = null)
         {
+            if (CallHandlingHelpers.FindExistingCallWindow() is CallWindow existingCall)
+            {
+                existingCall.FocusCall();
+                return;
+            }
+
             number = NormalizePhoneForDial(number);
 
             // Определяем, какое подключение использовать
@@ -4889,16 +4406,13 @@ namespace Softphone
             bool outgoingCallHandlersAttached = false;
             bool callConnected = false;
             DateTime? callConnectedTime = null;
+            CallWindow? callWindow = null;
 
             try
             {
                 SetCallButtonsEnabled(false);
 
                 Log($"[Call] Making call to {number} - Transport: {(useWebRtc ? "WebRTC" : "SIP")}");
-                
-                // Открываем окно звонка
-                CallWindow callWindow;
-                bool callWindowShownEarly = false;
                 
                 if (useWebRtc)
                 {
@@ -4921,16 +4435,18 @@ namespace Softphone
                             Status = CallStatus.Calling,
                             IsIncoming = false,
                             Transport = CallTransport.WebRtc,
+                            AmoCrmLeadId = leadId is > 0 ? leadId : null,
                             ConnectionSlot = isSecondary ? CallConnectionSlot.Secondary : CallConnectionSlot.Main
                         };
                         _callHistoryService.AddCall(outgoingCallItem);
                         LoadCallHistory();
                         currentCallHistoryItem = outgoingCallItem;
                         
-                        callWindow = new CallWindow(webRtcConfig, number, isIncomingCall: false, callStartTime: callStartTime, amoCrmLeadId: leadId, webRtcService: webRtcSlotService)
-                {
-                    Owner = this
-                        };
+                        callWindow = new CallWindow(webRtcConfig, number, callStartTime: callStartTime,
+                            amoCrmLeadId: leadId, webRtcService: webRtcSlotService);
+                        TryAttachOutgoingCallCoreHandlers(
+                            callWindow, number, callStartTime, currentCallHistoryItem,
+                            sipServiceToUse, webRtcSlotService, ref outgoingCallHandlersAttached);
                         
                         // CallerID Originate is only supported on the main MikoPBX gateway connection.
                         // Secondary slots (plain Asterisk etc.) must use direct WebRTC INVITE via their own UA.
@@ -4962,13 +4478,7 @@ namespace Softphone
                             _ = webRtcSlotService.NotifyOriginatePendingAsync(true);
                             callWindow.MarkAsOriginateCall();
                             callWindow.SetOutboundCallerId(selectedCallerId);
-                            CallHandlingHelpers.PrepareCallWindowForDisplay(callWindow, isIncomingCall: false);
-                            WindowForegroundHelper.ShowAboveAll(callWindow, this);
-                            callWindowShownEarly = true;
-
-                            TryAttachOutgoingCallCoreHandlers(
-                                callWindow, number, callStartTime, currentCallHistoryItem,
-                                sipServiceToUse, webRtcSlotService, ref outgoingCallHandlersAttached);
+                            ShowInlineCall(callWindow);
                             try { webRtcSlotService.PauseAutoReconnect("originate_pending"); } catch { }
 
                             try
@@ -4976,6 +4486,8 @@ namespace Softphone
                                 string? ringExtension = GetWebRtcUserFromConfig(webRtcConfig);
                                 var origResult = await _mikoPbxCdrService!.OriginateCallAsync(
                                     number, selectedCallerId, ringExtension);
+                                if (callWindow.IsClosing())
+                                    return;
                                 if (origResult.Success)
                                 {
                                     OriginateCoordinator.SetPendingId(origResult.OriginateId);
@@ -5010,19 +4522,28 @@ namespace Softphone
                                 else
                                 {
                                     Log($"[Call][Originate] Failed: {origResult.Error}. Falling back to direct WebRTC call.");
-                                    ClearPendingOriginateState(resetAcceptedSession: true);
                                 }
                             }
                             catch (Exception ex)
                             {
                                 Log($"[Call][Originate] Exception: {ex.Message}. Falling back to direct WebRTC call.");
-                                ClearPendingOriginateState(resetAcceptedSession: true);
                             }
+
+                            if (callWindow.IsClosing())
+                                return;
+                            if (!string.IsNullOrEmpty(OriginateCoordinator.AcceptedSessionId))
+                                goto afterCallWindowCreated;
+
+                            ClearPendingOriginateState(resetAcceptedSession: true);
+                            callWindow.FallBackToDirectCall();
                         }
 
                         // Direct WebRTC call (standard path or fallback from Originate failure)
                         try
                         {
+                            if (callWindow.IsClosing())
+                                return;
+                            ShowInlineCall(callWindow);
                             await webRtcSlotService.MakeCallAsync(number);
                         }
                         catch (Exception ex)
@@ -5065,16 +4586,14 @@ namespace Softphone
                         Status = CallStatus.Calling,
                         IsIncoming = false,
                         Transport = CallTransport.Sip,
+                        AmoCrmLeadId = leadId is > 0 ? leadId : null,
                         ConnectionSlot = isSecondary ? CallConnectionSlot.Secondary : CallConnectionSlot.Main
                     };
                     _callHistoryService.AddCall(outgoingCallItem);
                     LoadCallHistory();
                     currentCallHistoryItem = outgoingCallItem;
                     
-                    callWindow = new CallWindow(sipServiceToUse, number, isIncomingCall: false, callStartTime: callStartTime, amoCrmLeadId: leadId)
-                    {
-                        Owner = this
-                    };
+                    callWindow = new CallWindow(sipServiceToUse, number, callStartTime: callStartTime, amoCrmLeadId: leadId);
 
                     // CallerID via PBX Originate (same gateway flow as WebRTC, ring_extension = SIP extension).
                     bool useOriginate = !isSecondary && _allowedCallerIds.Count > 0 && _mikoPbxCdrService != null;
@@ -5093,19 +4612,18 @@ namespace Softphone
                         OriginateCoordinator.BeginPending(number, selectedCallerId, callWindow);
                         callWindow.MarkAsOriginateCall();
                         callWindow.SetOutboundCallerId(selectedCallerId);
-                        CallHandlingHelpers.PrepareCallWindowForDisplay(callWindow, isIncomingCall: false);
-                        WindowForegroundHelper.ShowAboveAll(callWindow, this);
-                        callWindowShownEarly = true;
-
                         TryAttachOutgoingCallCoreHandlers(
                             callWindow, number, callStartTime, currentCallHistoryItem,
                             sipServiceToUse, webRtcSlotService, ref outgoingCallHandlersAttached);
+                        ShowInlineCall(callWindow);
 
                         try
                         {
                             string? ringExtension = _mikoPbxExtension;
                             var origResult = await _mikoPbxCdrService!.OriginateCallAsync(
                                 number, selectedCallerId, ringExtension);
+                            if (callWindow.IsClosing())
+                                return;
                             if (origResult.Success)
                             {
                                 OriginateCoordinator.SetPendingId(origResult.OriginateId);
@@ -5136,17 +4654,25 @@ namespace Softphone
                             }
 
                             Log($"[Call][Originate][SIP] Failed: {origResult.Error}. Falling back to direct SIP INVITE (default PBX CallerID).");
-                            ClearPendingOriginateState(resetAcceptedSession: true);
                         }
                         catch (Exception ex)
                         {
                             Log($"[Call][Originate][SIP] Exception: {ex.Message}. Falling back to direct SIP INVITE.");
-                            ClearPendingOriginateState(resetAcceptedSession: true);
                         }
+
+                        if (callWindow.IsClosing())
+                            return;
+                        if (!string.IsNullOrEmpty(OriginateCoordinator.AcceptedSessionId))
+                            goto afterCallWindowCreated;
+
+                        ClearPendingOriginateState(resetAcceptedSession: true);
+                        callWindow.FallBackToDirectCall();
                     }
                 }
                 
                 afterCallWindowCreated:
+                if (callWindow.IsClosing())
+                    return;
                 TryAttachOutgoingCallCoreHandlers(
                     callWindow, number, callStartTime, currentCallHistoryItem,
                     sipServiceToUse, webRtcSlotService, ref outgoingCallHandlersAttached);
@@ -5228,24 +4754,21 @@ namespace Softphone
                     sipServiceToUse.OnCallEnded += endedHandler;
                 }
                 
-                if (!callWindowShownEarly)
-                {
-                    CallHandlingHelpers.PrepareCallWindowForDisplay(callWindow, isIncomingCall: false);
-                    if (WindowForegroundHelper.IsElevatedForegroundActive)
-                        WindowForegroundHelper.ShowAboveAll(callWindow, this);
-                    else
-                        callWindow.Show();
-                }
+                ShowInlineCall(callWindow);
 
                 WindowForegroundHelper.CompleteElevatedForegroundSession(this);
                 if (!useWebRtc && sipServiceToUse != null)
                 {
                     try { WebRtcService.Main?.PauseAutoReconnect("sip_call_active"); } catch { }
-                    await sipServiceToUse.CallAsync(number);
+                    if (!callWindow.IsOriginateCall)
+                        await sipServiceToUse.CallAsync(number);
                 }
             }
             catch (Exception ex)
             {
+                if (callWindow != null && !callWindow.IsClosing())
+                    callWindow.Close();
+
                 // Обновляем историю при ошибке
                 if (currentCallHistoryItem != null)
                 {
@@ -5364,6 +4887,9 @@ namespace Softphone
 
         protected override void OnClosed(EventArgs e)
         {
+            _profileGatewayTimer?.Stop();
+            _profileGatewayTimer = null;
+            CancelBrowserCall();
             try
             {
                 UnregisterPowerAndNetworkHandlers();
@@ -5678,6 +5204,7 @@ namespace Softphone
                 
                 // Обновляем кнопки вызова (single vs split)
                 UpdateCallButtonMode();
+                UpdateProfileReconnectButtons();
             }
             catch (Exception ex)
             {
@@ -5894,25 +5421,24 @@ namespace Softphone
                 catch { }
                 
                 bool isEnabled = settings != null && settings.EnableAmoCrmIntegration;
-                
-                if (!isEnabled)
-                {
-                    AmoCrmStatusPanel.Visibility = Visibility.Collapsed;
-                    return;
-                }
-                
-                AmoCrmStatusPanel.Visibility = Visibility.Visible;
-                
-                bool isConnected = IsAmoCrmServiceInitialized();
-                string newStatus = isConnected ? "Connected" : "Not connected";
+                _profileAmoCrmEnabled = isEnabled;
+                if (HistoryView?.IsVisible == true &&
+                    HistoryItemsControl.Tag is HistoryColumns columns && columns.ShowCrm != isEnabled)
+                    LoadCallHistory();
+
+                bool isConnected = isEnabled && !_profileAmoCrmReconnecting && IsAmoCrmServiceInitialized();
+                string newStatus = !isEnabled ? "Disabled"
+                    : _profileAmoCrmReconnecting ? "Reconnecting…" : isConnected ? "Connected" : "Not connected";
                 Brush statusColor = isConnected 
                     ? (Brush)FindResource("AccentGreenBrush")
-                    : (Brush)FindResource("TextSecondaryBrush");
+                    : (Brush)FindResource(isEnabled ? "ConnectionAttentionBrush" : "TextSecondaryBrush");
                 
                 if (AmoCrmStatusTextBlock.Text != newStatus)
                 {
                     AmoCrmStatusTextBlock.Text = newStatus;
                     AmoCrmStatusIndicator.Background = statusColor;
+                    if (isConnected && HistoryView?.IsVisible == true)
+                        LoadCallHistory();
                 }
             }
             catch (Exception ex)
@@ -5948,6 +5474,7 @@ namespace Softphone
                 if (!File.Exists(settingsFilePath))
                 {
                     UserAccountTextBlock.Text = "Not connected";
+                    UpdateProfileAccount("", "");
                     if (UserAccountTextBlock.ToolTip is ToolTip toolTip && toolTip.Content is StackPanel panel)
                     {
                         var textBlock = panel.Children.OfType<TextBlock>().FirstOrDefault();
@@ -5963,6 +5490,7 @@ namespace Softphone
                 if (settings == null)
                 {
                     UserAccountTextBlock.Text = "Not connected";
+                    UpdateProfileAccount("", "");
                     if (UserAccountTextBlock.ToolTip is ToolTip toolTip && toolTip.Content is StackPanel panel)
                     {
                         var textBlock = panel.Children.OfType<TextBlock>().FirstOrDefault();
@@ -5992,6 +5520,7 @@ namespace Softphone
                     server = SipEndpointHelper.GetHostOnly(settings.SipServer ?? "");
                 }
 
+                UpdateProfileAccount(username, server, settings);
                 if (string.IsNullOrEmpty(username))
                 {
                     UserAccountTextBlock.Text = "Not connected";
@@ -6038,6 +5567,7 @@ namespace Softphone
             catch (Exception ex)
             {
                 Log($"[MainWindow] Error in UpdateUserAccountInfo: {ex.Message}");
+                UpdateProfileAccount("", "");
                 if (UserAccountTextBlock != null)
                 {
                     UserAccountTextBlock.Text = "Error";
@@ -6570,12 +6100,14 @@ namespace Softphone
         /// <summary>
         /// Инициализирует AmoCRM сервис на основе настроек (асинхронно, не блокирует UI)
         /// </summary>
-        public void InitializeAmoCrmService(AppSettings settings)
+        public void InitializeAmoCrmService(AppSettings settings) => _ = InitializeAmoCrmServiceAsync(settings);
+
+        private Task InitializeAmoCrmServiceAsync(AppSettings settings)
         {
             // Запускаем инициализацию асинхронно, чтобы не блокировать UI
             // КРИТИЧНО: Используем InvokeAsync (не Invoke!) чтобы не вызвать deadlock,
             // если UI поток занят модальным диалогом (например, OAuth success message).
-            _ = Task.Run(async () =>
+            return Task.Run(async () =>
             {
                 await _amoCrmInitSemaphore.WaitAsync().ConfigureAwait(false);
                 var warningShownThisInit = false;
@@ -7193,26 +6725,6 @@ namespace Softphone
                 Log("[MainWindow] AmoCRM service disconnected");
                 // Обновляем статусы в главном окне
                 UpdateConnectionStatus();
-            }
-        }
-
-        /// <summary>
-        /// Получает имя контакта из AmoCRM по номеру телефона
-        /// </summary>
-        public async Task<string?> GetAmoCrmContactNameAsync(string phoneNumber)
-        {
-            if (!IsAmoCrmIntegrationEnabled())
-                return null;
-
-            try
-            {
-                var lookup = await KommoContactDirectory.LookupAsync(phoneNumber, _amoCrmService, _mikoPbxCdrService).ConfigureAwait(false);
-                return lookup.Name;
-            }
-            catch (Exception ex)
-            {
-                Log($"[MainWindow] Error getting AmoCRM contact name: {ex.Message}");
-                return null;
             }
         }
 
@@ -7976,8 +7488,7 @@ namespace Softphone
                     ProcessCallResult result;
                     if (job.AmoCrmLeadId.HasValue)
                     {
-                        // Звонок инициирован из браузера - используем указанный leadId
-                        Log($"[MainWindow] AmoCRM: Using leadId from browser: {job.AmoCrmLeadId.Value}");
+                        Log($"[MainWindow] AmoCRM: Using resolved leadId: {job.AmoCrmLeadId.Value}");
                         result = await _amoCrmService.ProcessCallForSpecificLeadAsync(
                             job.AmoCrmLeadId.Value,
                             job.PhoneNumber,
@@ -8099,304 +7610,6 @@ namespace Softphone
 
         // ===== Callspire PBX Gateway integration =====
 
-        /// <summary>
-        /// Exchange extension + SIP password for a PBX Gateway JWT (no browser).
-        /// </summary>
-        private static async Task<string?> TryWinappGatewayAuthAsync(
-            System.Net.Http.HttpClient http,
-            string baseUrl,
-            string username,
-            string password)
-        {
-            if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
-                return null;
-            try
-            {
-                var body = new { username = username.Trim(), password };
-                var content = new System.Net.Http.StringContent(
-                    Newtonsoft.Json.JsonConvert.SerializeObject(body),
-                    System.Text.Encoding.UTF8,
-                    "application/json");
-                var resp = await http.PostAsync($"{baseUrl.TrimEnd('/')}/winapp-auth", content).ConfigureAwait(false);
-                string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    Log($"[Provision] winapp-auth HTTP {(int)resp.StatusCode}: {json}");
-                    return null;
-                }
-                var tokenNode = Newtonsoft.Json.Linq.JObject.Parse(json)["token"];
-                var token = tokenNode?.Type == Newtonsoft.Json.Linq.JTokenType.String
-                    ? tokenNode.ToString()
-                    : null;
-                return string.IsNullOrWhiteSpace(token) ? null : token;
-            }
-            catch (Exception ex)
-            {
-                Log($"[Provision] winapp-auth error: {ex.Message}");
-                return null;
-            }
-        }
-
-        private static bool ProvisionJsonBool(Newtonsoft.Json.Linq.JToken? token)
-        {
-            if (token == null)
-                return false;
-            return token.Type switch
-            {
-                Newtonsoft.Json.Linq.JTokenType.Boolean => (bool)token,
-                Newtonsoft.Json.Linq.JTokenType.Integer => (int)token != 0,
-                Newtonsoft.Json.Linq.JTokenType.String => bool.TryParse((string)token!, out bool parsed) && parsed,
-                _ => false,
-            };
-        }
-
-        private static bool ShouldConfigureGatewayKommoFromHints(Newtonsoft.Json.Linq.JObject? kommoHints)
-        {
-            if (kommoHints == null)
-                return false;
-            if (ProvisionJsonBool(kommoHints["configure_gateway"]))
-                return true;
-            if (ProvisionJsonBool(kommoHints["upload_enabled"]))
-                return true;
-            return kommoHints["kommo_user_id"]?.Type == Newtonsoft.Json.Linq.JTokenType.Integer
-                && (int)kommoHints["kommo_user_id"]! > 0;
-        }
-
-        private async Task<bool> TryApplyGatewayKommoFromStatusAsync(AppSettings settings)
-        {
-            if (_mikoPbxCdrService == null)
-                return false;
-
-            try
-            {
-                var status = await _mikoPbxCdrService.GetKommoStatusAsync().ConfigureAwait(false);
-                _cachedKommoGatewayStatus = status;
-                if (status == null || status.Excluded)
-                    return false;
-
-                bool mapped = status.UploadEnabled
-                    || (status.KommoUserId.HasValue && status.KommoUserId.Value > 0);
-                if (!mapped)
-                    return false;
-
-                AppDataHelper.ApplyProvisionGatewayKommo(settings, status.Subdomain);
-                AppDataHelper.SaveSettings(settings);
-                Log($"[Provision] Gateway Kommo enabled from status API (user={status.KommoUserName ?? status.KommoUserId?.ToString() ?? "?"})");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Log($"[Provision] Gateway Kommo status check failed: {ex.Message}");
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Redeems a one-time provisioning token issued by the admin panel
-        /// (via <c>callspire://provision?token=...&amp;proxy=...</c>) and wires
-        /// the returned SIP credentials into <c>settings.json</c>, then kicks
-        /// SIP re-registration so the user is on the phone right away.
-        ///
-        /// The token is single-use on the proxy side — replays intentionally
-        /// return 404. We never hand-roll the secret: MikoPBX sends it to us
-        /// decrypted once, we persist it DPAPI-encrypted, done.
-        /// </summary>
-        public async Task HandleProvisionTokenAsync(string tokenId, string proxyUrl)
-        {
-            Log($"[Provision] Redeeming token (proxy={proxyUrl})");
-            try
-            {
-                string baseUrl = (proxyUrl ?? "").Trim().TrimEnd('/');
-                if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(tokenId))
-                {
-                    Log("[Provision] Missing proxy or token");
-                    return;
-                }
-
-                using var handler = new System.Net.Http.HttpClientHandler
-                {
-                    ServerCertificateCustomValidationCallback = (_, _, _, _) => true,
-                    SslProtocols = System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13,
-                };
-                using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-
-                string redeemUrl = $"{baseUrl}/api/provision/redeem?token={Uri.EscapeDataString(tokenId)}";
-                var resp = await http.GetAsync(redeemUrl).ConfigureAwait(false);
-                string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    Log($"[Provision] Redeem failed HTTP {(int)resp.StatusCode}: {json}");
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        MessageBox.Show(
-                            resp.StatusCode == System.Net.HttpStatusCode.NotFound
-                                ? "This setup link is invalid, already used, or expired. Ask your administrator for a new one."
-                                : $"Failed to fetch SIP credentials from the PBX.\n\nHTTP {(int)resp.StatusCode}",
-                            "Callspire — setup link",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Warning);
-                    });
-                    return;
-                }
-
-                var payload = Newtonsoft.Json.Linq.JObject.Parse(json);
-                string extension = (string?)payload["extension"] ?? "";
-                string sipUser = (string?)payload["sip_username"] ?? extension;
-                string sipPassword = (string?)payload["sip_password"] ?? "";
-                string sipServer = (string?)payload["sip_server"] ?? "";
-                string wsUrl = (string?)payload["ws_url"] ?? "";
-                string returnedProxy = (string?)payload["proxy_url"] ?? "";
-
-                if (string.IsNullOrEmpty(sipUser) || string.IsNullOrEmpty(sipPassword))
-                {
-                    Log("[Provision] Payload missing sip_username / sip_password");
-                    return;
-                }
-
-                string settingsPath = AppDataHelper.GetSettingsFilePath();
-                AppSettings? settings = null;
-                if (System.IO.File.Exists(settingsPath))
-                {
-                    try
-                    {
-                        settings = Newtonsoft.Json.JsonConvert.DeserializeObject<AppSettings>(
-                            System.IO.File.ReadAllText(settingsPath));
-                    }
-                    catch (Exception ex)
-                    {
-                        Log($"[Provision] settings.json parse error: {ex.Message} (starting fresh)");
-                    }
-                }
-                settings ??= new AppSettings();
-
-                settings.SipUsername = sipUser;
-                settings.SipPasswordEncrypted = TokenEncryption.Encrypt(sipPassword);
-                settings.SipPassword = null; // never persist plaintext
-                if (!string.IsNullOrEmpty(sipServer))
-                    settings.SipServer = sipServer;
-                if (!string.IsNullOrEmpty(wsUrl))
-                {
-                    settings.WebRtcWsUri = wsUrl;
-                    // Provisioning targets a cloud PBX via WSS. A fresh install
-                    // has UseWebRtcAudio=false and would otherwise ignore the
-                    // WebSocket we just wrote — flip the switch so the user is
-                    // online immediately without opening Settings.
-                    settings.UseWebRtcAudio = true;
-                    settings.MainConnectionTransport = "WebRtc";
-                }
-
-                // Wire up PBX Gateway (same JWT service) so the
-                // softphone gets CDR, CallerIDs and originate for free — the
-                // admin URL the user just clicked is also the proxy base URL.
-                settings.MikoPbxExtension = extension;
-                string cdrUrl = string.IsNullOrEmpty(returnedProxy) ? baseUrl : returnedProxy.TrimEnd('/');
-                if (!string.IsNullOrEmpty(cdrUrl))
-                {
-                    settings.MikoPbxCdrServiceUrl = cdrUrl;
-                    settings.EnableMikoPbxCdr = true;
-                }
-
-                var kommoHints = payload["kommo"] as Newtonsoft.Json.Linq.JObject;
-                bool configureGatewayKommo = ShouldConfigureGatewayKommoFromHints(kommoHints);
-                string? kommoUserName = (string?)kommoHints?["kommo_user_name"];
-                string? kommoSubdomain = (string?)kommoHints?["subdomain"];
-                if (configureGatewayKommo)
-                {
-                    AppDataHelper.ApplyProvisionGatewayKommo(settings, kommoSubdomain);
-                    Log($"[Provision] Gateway Kommo auto-config from redeem (user={kommoUserName ?? "?"})");
-                }
-                else if (kommoHints != null)
-                {
-                    Log(
-                        $"[Provision] Kommo hints: configure_gateway={ProvisionJsonBool(kommoHints["configure_gateway"])}, " +
-                        $"upload_enabled={ProvisionJsonBool(kommoHints["upload_enabled"])}, " +
-                        $"authorized={ProvisionJsonBool(kommoHints["authorized"])}, " +
-                        $"excluded={ProvisionJsonBool(kommoHints["excluded"])}, " +
-                        $"kommo_user_id={kommoHints["kommo_user_id"]?.ToString() ?? "null"}");
-                }
-
-                string? gatewayJwt = await TryWinappGatewayAuthAsync(http, cdrUrl, sipUser, sipPassword).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(gatewayJwt))
-                {
-                    settings.MikoPbxCdrTokenEncrypted = TokenEncryption.Encrypt(gatewayJwt);
-                    Log("[Provision] PBX Gateway JWT obtained via winapp-auth");
-                }
-
-                AppDataHelper.SaveSettings(settings);
-                Log($"[Provision] settings.json updated for ext={extension}, server={sipServer}");
-
-                string kommoLine = configureGatewayKommo
-                    ? $"\nKommo: shared gateway ({kommoUserName ?? "mapped user"})."
-                    : "";
-                string gatewayAuthLine = string.IsNullOrEmpty(gatewayJwt)
-                    ? "\n\nOpen Settings → PBX Gateway → Authorize to finish gateway login."
-                    : "\n\nGateway login completed automatically.";
-                string successMessage =
-                    $"Callspire was configured automatically for extension {extension}.\n\n" +
-                    $"SIP server: {(string.IsNullOrEmpty(sipServer) ? "(existing)" : sipServer)}\n" +
-                    $"User: {sipUser}{kommoLine}{gatewayAuthLine}";
-
-                // WebView2/WPF must init on the UI thread — protocol handler runs on a pool thread.
-                await Dispatcher.InvokeAsync(async () =>
-                {
-                    try { InitializeMikoPbxCdrService(settings); }
-                    catch (Exception ex) { Log($"[Provision] CDR re-init: {ex.Message}"); }
-
-                    if (!configureGatewayKommo && !string.IsNullOrEmpty(gatewayJwt))
-                    {
-                        if (await TryApplyGatewayKommoFromStatusAsync(settings).ConfigureAwait(true))
-                        {
-                            configureGatewayKommo = true;
-                            kommoUserName = GetCachedKommoGatewayStatus()?.KommoUserName;
-                            successMessage =
-                                $"Callspire was configured automatically for extension {extension}.\n\n" +
-                                $"SIP server: {(string.IsNullOrEmpty(sipServer) ? "(existing)" : sipServer)}\n" +
-                                $"User: {sipUser}\nKommo: shared gateway ({kommoUserName ?? "mapped user"}).\n{gatewayAuthLine}";
-                            InitializeAmoCrmService(AppDataHelper.LoadSettingsOrNew());
-                        }
-                    }
-
-                    try
-                    {
-                        if (MainStatusTextBlock != null)
-                        {
-                            MainStatusTextBlock.Text = "Connecting...";
-                            if (MainStatusIndicator != null)
-                                MainStatusIndicator.Background = (Brush)FindResource("TextSecondaryBrush");
-                        }
-                        // Same as MainWindow_Loaded: pull TURN from gateway before WebRTC init.
-                        await EnsureGatewayTurnSyncedBeforeConnectAsync();
-                        await ReconnectFromSettingsAsync();
-                    }
-                    catch (Exception ex)
-                    {
-                        Log($"[Provision] reconnect after setup: {ex.Message}");
-                    }
-
-                    if (string.IsNullOrEmpty(gatewayJwt))
-                        WindowForegroundHelper.RequestForCdrAuthCallback();
-
-                    MessageBox.Show(
-                        successMessage + "\n\nThe softphone is ready.",
-                        "Callspire — setup complete",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                }).Task.Unwrap().ConfigureAwait(true);
-            }
-            catch (Exception ex)
-            {
-                Log($"[Provision] HandleProvisionTokenAsync error: {ex}");
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    MessageBox.Show(
-                        "Could not complete automatic setup.\n\n" + ex.Message,
-                        "Callspire — setup link",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                });
-            }
-        }
-
         public void HandleCdrAuthToken(string token)
         {
             Log($"[PBX Gateway] Auth token received (length={token.Length})");
@@ -8461,12 +7674,14 @@ namespace Softphone
                     settings.MikoPbxExtension);
 
                 _mikoPbxExtension = settings.MikoPbxExtension;
+                UpdateUserAccountInfo();
+                RefreshProfileGatewayAfterSettingsChange();
 
                 Log($"[PBX Gateway] Service initialized (url={settings.MikoPbxCdrServiceUrl}, ext={settings.MikoPbxExtension})");
                 _ = _mikoPbxCdrService.ReportClientPresenceAsync();
                 LogOriginateExtensionMismatchIfAny(settings);
 
-                _ = LoadCallerIdsAsync(settings);
+                _initialCallerIdLoad = LoadCallerIdsAsync(settings);
                 // Also start the SIP auth-failure warning poll — piggybacking on
                 // PBX Gateway means no extra credentials and no extra config.
                 StartSipAuthFailurePolling();
@@ -8487,6 +7702,8 @@ namespace Softphone
             _mikoPbxCdrService?.Dispose();
             _mikoPbxCdrService = null;
             _mikoPbxExtension = null;
+            UpdateUserAccountInfo();
+            RefreshProfileGatewayAfterSettingsChange();
             StopSipAuthFailurePolling();
             Log("[PBX Gateway] Service disabled");
         }
@@ -8632,6 +7849,7 @@ namespace Softphone
                     ? "1 recent SIP authentication failure detected for your extension. If you didn't just log in, someone may be trying your password — check settings before the PBX bans your IP."
                     : $"{count} recent SIP authentication failures detected for your extension. If you didn't just log in, someone may be trying your password — check settings before the PBX bans your IP.";
                 SipAuthFailureBanner.Visibility = Visibility.Visible;
+                UpdateProfileConnectionNotice();
             }
             catch (Exception ex) { Log($"[SipAuthWarn] banner show: {ex.Message}"); }
         }
@@ -8642,6 +7860,7 @@ namespace Softphone
             {
                 if (SipAuthFailureBanner == null) return;
                 SipAuthFailureBanner.Visibility = Visibility.Collapsed;
+                UpdateProfileConnectionNotice();
             }
             catch { }
         }
@@ -8781,7 +8000,8 @@ namespace Softphone
             {
                 if (_mikoPbxCdrService == null) return;
 
-                var (items, requestOk) = await _mikoPbxCdrService.GetMyCallerIdItemsAsync().ConfigureAwait(false);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var (items, requestOk) = await _mikoPbxCdrService.GetMyCallerIdItemsAsync(timeout.Token).ConfigureAwait(false);
 
                 if (requestOk)
                 {

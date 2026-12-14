@@ -99,7 +99,8 @@ namespace Softphone.WebRtc
                 {
                     var input = GetString(command, "inputDeviceId");
                     var output = GetString(command, "outputDeviceId");
-                    script = $"window.SoftphoneWebRtc.switchAudioDevice({(input != null ? $"'{Js(input)}'" : "null")}, {(output != null ? $"'{Js(output)}'" : "null")});";
+                    var request = GetString(command, "requestId");
+                    script = $"window.SoftphoneWebRtc.switchAudioDevice({JsonSerializer.Serialize(input)}, {JsonSerializer.Serialize(output)}, {JsonSerializer.Serialize(request)});";
                     break;
                 }
                 case "startRecording":

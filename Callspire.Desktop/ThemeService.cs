@@ -1,7 +1,7 @@
 using System;
-using System.Linq;
 using Microsoft.Win32;
 using System.Windows;
+using Softphone.AppHost;
 
 namespace Softphone
 {
@@ -24,7 +24,7 @@ namespace Softphone
 
             try { ApplyFromSettings(); } catch { }
 
-            Softphone.AppHost.ThemePreferences.ConfiguredModeChanged += mode => { try { ApplyTheme(mode); } catch { } };
+            ThemePreferences.ConfiguredModeChanged += mode => { try { ApplyTheme(mode, AppDataHelper.LoadSettingsOrNew()); } catch { } };
 
             try
             {
@@ -41,38 +41,42 @@ namespace Softphone
         {
             try
             {
-                if (GetConfiguredMode() == ThemeMode.System)
-                    ApplyTheme(ThemeMode.System);
+                var settings = AppDataHelper.LoadSettingsOrNew();
+                if (ParseMode(settings.ThemeMode) == ThemeMode.System)
+                    ApplyTheme(ThemeMode.System, settings);
             }
             catch { }
         }
 
-        public static void ApplyFromSettings() => ApplyTheme(GetConfiguredMode());
+        public static void ApplyFromSettings()
+        {
+            var settings = AppDataHelper.LoadSettingsOrNew();
+            ApplyTheme(ParseMode(settings.ThemeMode), settings);
+        }
 
         public static ThemeMode GetEffectiveModeFromSettings()
         {
-            var configured = GetConfiguredMode();
+            var configured = ThemePreferences.GetConfiguredMode();
             return configured == ThemeMode.System ? GetSystemEffectiveMode() : configured;
         }
 
-        public static ThemeMode GetConfiguredMode() => Softphone.AppHost.ThemePreferences.GetConfiguredMode();
+        public static ThemeMode ParseMode(string? raw) => ThemePreferences.ParseMode(raw);
 
-        public static void SetConfiguredMode(ThemeMode mode) => Softphone.AppHost.ThemePreferences.SetConfiguredMode(mode);
-
-        public static ThemeMode ParseMode(string? raw) => Softphone.AppHost.ThemePreferences.ParseMode(raw);
-
-        public static void ApplyTheme(ThemeMode mode)
+        private static void ApplyTheme(ThemeMode mode, AppSettings settings)
         {
-            ApplyWpfTheme(mode == ThemeMode.System ? GetSystemEffectiveMode() : mode);
+            var effective = mode == ThemeMode.System ? GetSystemEffectiveMode() : mode;
+            var baseColor = ThemePalette.Resolve(ThemePalette.BaseColors, settings.ThemeBaseColor);
+            var accent = ThemePalette.Resolve(ThemePalette.AccentColors, settings.ThemeAccentColor);
+            ApplyWpfTheme(effective, baseColor, accent);
         }
 
-        private static void ApplyWpfTheme(ThemeMode effective)
+        private static void ApplyWpfTheme(ThemeMode effective, ThemeColorPreset baseColor, ThemeColorPreset accent)
         {
             if (Application.Current == null) return;
 
             if (!Application.Current.Dispatcher.CheckAccess())
             {
-                Application.Current.Dispatcher.BeginInvoke(new Action(() => ApplyWpfTheme(effective)));
+                Application.Current.Dispatcher.BeginInvoke(new Action(() => ApplyWpfTheme(effective, baseColor, accent)));
                 return;
             }
 
@@ -82,8 +86,6 @@ namespace Softphone
             {
                 var merged = Application.Current.Resources.MergedDictionaries;
                 if (merged == null) return;
-
-                NativeWindowAppearanceManager.TryApplyWin11OverridesToAppResources(effective);
 
                 int idx = -1;
                 for (int i = 0; i < merged.Count; i++)
@@ -97,9 +99,12 @@ namespace Softphone
                     }
                 }
 
-                var rd = new ResourceDictionary { Source = new Uri(desiredUri, UriKind.Relative) };
+                var rd = new ResourceDictionary { Source = new Uri("/Callspire;component/" + desiredUri, UriKind.Relative) };
+                ThemePalette.ApplyBase(rd, effective, baseColor);
+                ThemePalette.ApplyAccent(rd, effective, baseColor, accent);
                 if (idx >= 0) merged[idx] = rd;
                 else merged.Add(rd);
+                NativeWindowAppearanceManager.ApplyWin11Overrides(effective, baseColor);
 
                 foreach (Window window in Application.Current.Windows)
                 {

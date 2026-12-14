@@ -119,7 +119,7 @@ namespace Softphone
                     string? defaultValue = key.GetValue("")?.ToString();
                     string? urlProtocol = key.GetValue("URL Protocol")?.ToString();
                     
-                    if (string.IsNullOrEmpty(defaultValue) || string.IsNullOrEmpty(urlProtocol))
+                    if (string.IsNullOrEmpty(defaultValue) || urlProtocol == null)
                     {
                         MainWindow.Log("[ProtocolRegistrar] Protocol partially registered (missing main values)");
                         return false;

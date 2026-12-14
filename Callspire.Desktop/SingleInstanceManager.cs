@@ -205,8 +205,6 @@ namespace Softphone
                         return;
                     }
 
-                    WindowForegroundHelper.RequestUserAttention(mainWindow);
-
                     if (message.StartsWith("callspire://", StringComparison.OrdinalIgnoreCase))
                         mainWindow.HandleProtocolMessage(message);
                 }

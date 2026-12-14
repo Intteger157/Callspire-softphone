@@ -24,7 +24,7 @@ namespace Softphone
         private float _volume = 0.7f; // 0..1
         private string _soundMode = "wav"; // "wav" or "tone"
 
-        private RingtoneService() { }
+        internal RingtoneService() { }
 
         public void Configure(string? outputDeviceId, float volume, string? soundMode = null)
         {
@@ -64,11 +64,13 @@ namespace Softphone
             }
         }
 
-        public void Start()
+        public void Start() => TryStart();
+
+        internal bool TryStart()
         {
             lock (_lock)
             {
-                if (_isPlaying) return;
+                if (_isPlaying) return true;
 
                 try
                 {
@@ -112,6 +114,7 @@ namespace Softphone
 
                     _player.Play();
                     _isPlaying = true;
+                    return true;
                 }
                 catch (Exception ex)
                 {
@@ -120,6 +123,7 @@ namespace Softphone
                     SafeDisposeAudioFile();
                     _provider = null;
                     _isPlaying = false;
+                    return false;
                 }
             }
         }

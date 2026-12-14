@@ -23,11 +23,10 @@ final class AppState: ObservableObject {
     @Published var settings = SettingsDto()
     @Published var settingsLoaded = false
 
-    // Call window
+    // Call shown in the main window
     @Published var call: CallWindowInfo?
-    weak var callWindow: NSWindow?
     weak var mainWindow: NSWindow?
-    /// Settings / Logs / active call as AppKit windows (SwiftUI `Window` scenes need Ventura).
+    /// Settings, logs and the reopened main window on macOS 12.
     let windows = AuxiliaryWindows()
 
     // Navigation / windows
@@ -39,7 +38,7 @@ final class AppState: ObservableObject {
     // Modals
     @Published var alert: MessageAlert?
     @Published var update: UpdateInfo?
-    @Published var connectionPicker: ConnectionSelectionRequest?
+    @Published private(set) var connectionPicker: Identified<ConnectionSelectionRequest>?
     @Published var gatewayLeadPhone: String?
     @Published var kommoPicker: KommoLeadPickerRequest?
     @Published var callDetails: CallDetails?
@@ -54,6 +53,7 @@ final class AppState: ObservableObject {
     private var pendingProtocolUrls: [String] = []
     private var pendingOutboundCall: (number: String, forceSelection: Bool, callerId: String?)?
     private var connectionReply: ((ConnectionSelectionResult) -> Void)?
+    private var mainCloseObserver: NSObjectProtocol?
     private var leadReply: ((LeadSelectionResult) -> Void)?
     private var kommoReply: ((Int64?) -> Void)?
 
@@ -166,6 +166,7 @@ final class AppState: ObservableObject {
     private func handleIpcDisconnected() {
         guard sidecarLifecycleStarted else { return }
         connected = false
+        finishConnection(ConnectionSelectionResult())
         statusLine = "Disconnected — reconnecting…"
         beginConnectLoop()
     }
@@ -229,10 +230,16 @@ final class AppState: ObservableObject {
     private func registerIpcHandlers() {
         ipc.register("showConnectionSelection") { [weak self] params, reply in
             Task { @MainActor in
-                let req = (try? params?.decode(ConnectionSelectionRequest.self)) ?? ConnectionSelectionRequest()
-                self?.connectionPicker = req
-                self?.connectionReply = { result in reply(.success(try? encodeJSON(result))) }
-                NSApp.activate(ignoringOtherApps: true)
+                guard let self, self.call == nil,
+                      let request = try? params?.decode(ConnectionSelectionRequest.self),
+                      request.hasMain || request.hasSecondary else {
+                    reply(.success(try? encodeJSON(ConnectionSelectionResult())))
+                    return
+                }
+                self.finishConnection(ConnectionSelectionResult())
+                self.connectionReply = { result in reply(.success(try? encodeJSON(result))) }
+                self.connectionPicker = Identified(request)
+                self.showDialer()
             }
         }
         ipc.register("showLeadSelection") { [weak self] params, reply in
@@ -259,7 +266,7 @@ final class AppState: ObservableObject {
                 struct HostReq: Codable { var url: String; var enableDevTools: Bool? }
                 let req = try? params?.decode(HostReq.self)
                 let ok = await self?.webRtc.createHost(url: req?.url ?? "", enableDevTools: req?.enableDevTools ?? false) ?? false
-                self?.webRtc.updateAudioHostWindow(main: self?.mainWindow, call: self?.callWindow)
+                self?.webRtc.updateAudioHostWindow(self?.mainWindow)
                 reply(.success(try? encodeJSON(["success": ok])))
             }
         }
@@ -290,10 +297,9 @@ final class AppState: ObservableObject {
             }
         case "showCallWindow":
             if let c = try? data?.decode(CallWindowInfo.self) {
+                finishConnection(ConnectionSelectionResult())
                 call = c
-                windows.showCall(state: self)
-                NSApp.activate(ignoringOtherApps: true)
-                webRtc.updateAudioHostWindow(main: mainWindow, call: callWindow)
+                showDialer()
             }
         case "callStateChanged":
             if let s = try? data?.decode(CallState.self), var c = call, c.sessionId == s.sessionId {
@@ -301,13 +307,11 @@ final class AppState: ObservableObject {
                 call = c
             }
         case "callClosed":
-            call = nil
-            callWindow?.close()
-            callWindow = nil
-            webRtc.updateAudioHostWindow(main: mainWindow, call: nil)
+            if let closed = try? data?.decode(ClosedCall.self), call?.sessionId == closed.sessionId {
+                call = nil
+            }
         case "bringCallWindowToFront":
-            callWindow?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            showDialer()
         case "showSettings":
             openSettings()
         case "settingsChanged":
@@ -317,7 +321,7 @@ final class AppState: ObservableObject {
         case "showUpdateAvailable":
             if let u = try? data?.decode(UpdateInfo.self) { update = u }
         case "bringToForeground":
-            NSApp.activate(ignoringOtherApps: true)
+            windows.showMain(state: self)
         case "logLines":
             if let lines = try? data?.decode(LogSnapshot.self) { appendLogs(lines.lines) }
         case "webRtcDestroyHost":
@@ -330,6 +334,31 @@ final class AppState: ObservableObject {
     }
 
     private struct TitleText: Codable { var title: String; var text: String }
+    private struct ClosedCall: Decodable { let sessionId: String }
+
+    func attachMainWindow(_ window: NSWindow?) {
+        guard window !== mainWindow else { return }
+        if let mainCloseObserver {
+            NotificationCenter.default.removeObserver(mainCloseObserver)
+            self.mainCloseObserver = nil
+        }
+        mainWindow = window
+        webRtc.updateAudioHostWindow(window)
+        if let window {
+            mainCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                Task { @MainActor in
+                    if let self, self.mainWindow === window { self.attachMainWindow(nil) }
+                }
+            }
+        }
+    }
+
+    func showDialer() {
+        selectedNav = .dialer
+        windows.showMain(state: self)
+    }
 
     func applyTheme(_ mode: String) {
         let key = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -364,9 +393,13 @@ final class AppState: ObservableObject {
         placeCall(number: pending.number, forceSelection: pending.forceSelection, callerId: pending.callerId)
     }
 
-    /// `forceSelection`: server-side line / Caller ID sheet (both lines or explicit pick).
+    /// `forceSelection`: ask for a line or outbound phone number before placing the call.
     /// Pass `callerId` when the user already chose from a local menu (history popover).
     func placeCall(number: String? = nil, slot: String? = nil, forceSelection: Bool = false, callerId: String? = nil) {
+        guard connectionPicker == nil, call == nil else {
+            showDialer()
+            return
+        }
         let target = (number ?? main.phoneNumber).trimmingCharacters(in: .whitespaces)
         guard !target.isEmpty else { return }
         Task {
@@ -400,18 +433,15 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Window closed by the user (red traffic light) while the call is still running.
-    func callWindowClosedByUser() {
-        guard call != nil else { return }
-        callVerb("callViewClosed")
-        call = nil
-        callWindow = nil
-    }
-
     func loadCallAudioDevices() async -> CallAudioDevices? {
         guard let id = call?.sessionId else { return nil }
         do { return try await ipc.request("callAudioDevices", params: ["sessionId": id], as: CallAudioDevices.self, timeout: 15) }
         catch { showError("Audio devices", error); return nil }
+    }
+
+    func loadActiveCallKommoContext(_ sessionId: String) async -> ActiveCallKommoContext? {
+        try? await ipc.request("getActiveCallKommoContext", params: ["sessionId": sessionId],
+                               as: ActiveCallKommoContext.self, timeout: 30)
     }
 
     func switchCallAudioDevices(input: String?, output: String?) async {

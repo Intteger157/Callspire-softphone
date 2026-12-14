@@ -36,7 +36,6 @@ namespace Softphone
             try
             {
                 if (!NativeWindowAppearanceManager.IsWindows11OrGreater()) return;
-                if (window.AllowsTransparency) return;
 
                 var hwnd = new WindowInteropHelper(window).Handle;
                 if (hwnd == IntPtr.Zero) return;

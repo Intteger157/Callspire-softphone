@@ -89,6 +89,7 @@ namespace Softphone.Service
             WindowTitle = s.ViewModel.WindowTitle,
             CallStartTime = s.ViewModel.CallStartTime,
             IsOriginateCall = s.Request.IsOriginateCall,
+            KommoLeadId = s.Request.AmoCrmLeadId ?? s.Request.AmoCrmBrowserLeadId,
             State = CallStateDto.From(s.Id, s.ViewModel),
         };
 
@@ -138,6 +139,22 @@ namespace Softphone.Service
                 return Task.FromResult<object?>(null);
             });
             _ipc.Register("getActiveCall", _ => Describe());
+            _ipc.Register("getActiveCallKommoContext", async (p, _) =>
+            {
+                var session = Resolve(p, throwIfMissing: true)!;
+                var settings = _controller.Settings;
+                if (!settings.EnableAmoCrmIntegration)
+                    return new KommoCallContext();
+
+                bool gatewayUpload = string.Equals(settings.AmoCrmRecordingUploadSource?.Trim(),
+                    "gateway", StringComparison.OrdinalIgnoreCase);
+                return await KommoContactDirectory.LookupCallContextAsync(
+                    session.ViewModel.PhoneNumber,
+                    gatewayUpload ? null : _controller.LocalKommo,
+                    _controller.Gateway,
+                    session.Request.AmoCrmLeadId ?? session.Request.AmoCrmBrowserLeadId,
+                    resolveAutomaticLead: false).ConfigureAwait(false);
+            });
 
             // WPF "speaker" button: list / switch in-call audio devices.
             _ipc.Register("callAudioDevices", async (p, _) =>

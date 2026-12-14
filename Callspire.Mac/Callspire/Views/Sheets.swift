@@ -165,9 +165,8 @@ struct UpdateAvailableSheet: View {
 
 // MARK: - Connection chooser (both lines online, Caller ID)
 
-/// Line + outbound Caller ID chooser. Shown when both lines are configured, or for history calls
-/// so the user always sees which number the call goes out from.
-struct ConnectionSelectionSheet: View {
+/// Embedded line and outbound number chooser for browser calls and other routed calls.
+struct ConnectionSelectionPanel: View {
     @EnvironmentObject var state: AppState
     let request: ConnectionSelectionRequest
     @State private var callerId: String = ""
@@ -180,27 +179,26 @@ struct ConnectionSelectionSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             header
 
-            if bothLines {
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Line")
-                    lineRow(slot: "main", title: request.mainName ?? "Primary", status: request.mainStatus, isWebRtc: request.isMainWebRtc)
-                    lineRow(slot: "secondary", title: request.secondaryName ?? "Secondary", status: request.secondaryStatus, isWebRtc: request.isSecondaryWebRtc)
-                }
-            }
-
-            if showsCallerIds {
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Call from")
-                    ScrollView {
-                        VStack(spacing: 4) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if bothLines {
+                        VStack(alignment: .leading, spacing: 5) {
+                            sectionTitle("Line")
+                            lineRow(slot: "main", title: request.mainName ?? "Primary", status: request.mainStatus, isWebRtc: request.isMainWebRtc)
+                            lineRow(slot: "secondary", title: request.secondaryName ?? "Secondary", status: request.secondaryStatus, isWebRtc: request.isSecondaryWebRtc)
+                        }
+                    }
+                    if showsCallerIds {
+                        if bothLines { sectionTitle("Call from") }
+                        LazyVStack(spacing: 4) {
                             ForEach(request.mainCallerIds) { item in
                                 callerIdRow(item)
                             }
                         }
                     }
-                    .frame(maxHeight: 240)
                 }
             }
+            .frame(maxHeight: .infinity)
 
             HStack(spacing: 10) {
                 Spacer()
@@ -220,10 +218,9 @@ struct ConnectionSelectionSheet: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(22)
-        .frame(width: 420)
         .onAppear {
-            callerId = request.selectedCallerId ?? request.mainCallerIds.first?.number ?? ""
+            callerId = request.mainCallerIds.first { $0.number == request.selectedCallerId }?.number
+                ?? request.mainCallerIds.first?.number ?? ""
             slot = request.hasMain ? "main" : "secondary"
         }
     }
@@ -236,20 +233,18 @@ struct ConnectionSelectionSheet: View {
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(Color.green))
             VStack(alignment: .leading, spacing: 2) {
-                Text(request.phoneNumber.map { "Call \($0)" } ?? "Place call")
+                Text(request.mainCallerIds.isEmpty ? "Choose outbound line" : "Choose outbound phone number")
                     .font(.title3).callspireFontWeight(.semibold)
-                    .lineLimit(1)
-                Text(bothLines ? "Choose the line and the number to call from." : "Choose the number to call from.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                if let number = request.phoneNumber {
+                    Text(number).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
         }
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.caption2).callspireFontWeight(.semibold)
-            .callspireTracking(0.6)
+        Text(text)
+            .font(.caption).callspireFontWeight(.semibold)
             .foregroundStyle(.secondary)
     }
 

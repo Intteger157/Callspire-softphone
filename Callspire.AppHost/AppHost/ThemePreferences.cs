@@ -43,18 +43,24 @@ namespace Softphone.AppHost
         {
             try
             {
-                var path = AppDataHelper.GetSettingsFilePath();
-                var settings = File.Exists(path)
-                    ? JsonConvert.DeserializeObject<AppSettings>(File.ReadAllText(path)) ?? new AppSettings()
-                    : new AppSettings();
-                settings.ThemeMode = mode.ToString().ToLowerInvariant();
-                File.WriteAllText(path, JsonConvert.SerializeObject(settings, Formatting.Indented));
+                AppDataHelper.UpdateSettings(settings => settings.ThemeMode = mode.ToString().ToLowerInvariant());
             }
             catch (Exception ex)
             {
                 AppLog.Log($"[ThemePreferences] persist failed: {ex.Message}");
             }
 
+            ConfiguredModeChanged?.Invoke(mode);
+        }
+
+        public static void SetConfiguredAppearance(ThemeMode mode, string baseColor, string accentColor)
+        {
+            AppDataHelper.UpdateSettings(settings =>
+            {
+                settings.ThemeMode = mode.ToString().ToLowerInvariant();
+                settings.ThemeBaseColor = baseColor;
+                settings.ThemeAccentColor = accentColor;
+            });
             ConfiguredModeChanged?.Invoke(mode);
         }
     }

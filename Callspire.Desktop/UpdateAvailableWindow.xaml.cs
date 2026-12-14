@@ -43,7 +43,10 @@ namespace Softphone
             
             if (_isMandatory)
             {
+                Title = UpdateTitleTextBlock.Text = "Update required";
+                UpdateMessageTextBlock.Text = "Download and install this required version of Callspire.";
                 LaterButton.Visibility = Visibility.Collapsed;
+                UpdateCloseButton.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -125,10 +128,8 @@ namespace Softphone
                 if (display == null)
                     return;
 
-                CurrentVersionTextBlock.Text = $"Current version: {_currentVersion}";
-
-                string latestVersion = display.Version.TrimStart('v', 'V');
-                LatestVersionTextBlock.Text = $"Latest version: {latestVersion}";
+                CurrentVersionTextBlock.Text = _currentVersion.TrimStart('v', 'V');
+                LatestVersionTextBlock.Text = display.Version.TrimStart('v', 'V');
 
                 try
                 {
@@ -139,10 +140,6 @@ namespace Softphone
                     MainWindow.Log($"[UpdateAvailableWindow] Could not format release notes: {ex.Message}");
                     ReleaseNotesViewer.Document = ReleaseNotesDocument.CreatePlainText(display.Notes ?? "");
                 }
-
-                UpdateMessageTextBlock.Text = _isMandatory
-                    ? "A mandatory update is available!"
-                    : "A new version is available from GitHub Releases.";
             }
             catch (Exception ex)
             {
@@ -260,17 +257,17 @@ namespace Softphone
                 _downloadedFilePath = targetPath;
                 _readyToInstall = true;
 
-                UpdateMessageTextBlock.Text = "Update downloaded. Ready to install.";
+                UpdateMessageTextBlock.Text = "Run the installer to finish updating Callspire.";
                 DownloadStatusTextBlock.Text = "Download complete.";
                 DownloadProgressBar.Value = 100;
 
                 LaterButton.IsEnabled = true;
                 LaterButton.Content = "Close";
+                UpdateCloseButton.Visibility = Visibility.Visible;
                 GitHubUpdateButton.Visibility = Visibility.Collapsed;
 
                 UpdateButton.Visibility = Visibility.Visible;
                 UpdateButton.IsEnabled = true;
-                UpdateButton.Content = "Start installer";
             }
             catch (OperationCanceledException)
             {
@@ -346,13 +343,12 @@ namespace Softphone
             DownloadStatusTextBlock.Text = status;
 
             LaterButton.IsEnabled = true;
-            LaterButton.Content = "Update Later";
+            LaterButton.Content = "Update later";
             GitHubUpdateButton.IsEnabled = true;
 
             ConfigureSourceButtons();
             UpdateButton.Visibility = Visibility.Collapsed;
             UpdateButton.IsEnabled = true;
-            UpdateButton.Content = "Download";
         }
 
 
@@ -406,8 +402,8 @@ namespace Softphone
                 var psi = new ProcessStartInfo
                 {
                     FileName = _downloadedFilePath,
-                    UseShellExecute = true,
-                    Verb = "runas" // prompt for admin if needed
+                    // The setup loader requests UAC and retains the original user for the app relaunch.
+                    UseShellExecute = true
                 };
 
                 Process? process = null;
@@ -468,12 +464,9 @@ namespace Softphone
             Close();
         }
         
-        private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
+        private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ChangedButton == MouseButton.Left)
-            {
-                DragMove();
-            }
+            DragMove();
         }
         
         private void CloseButton_Click(object sender, RoutedEventArgs e)

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using NAudio.Codecs;
+using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
 using Concentus.Structs;
 
@@ -35,6 +36,9 @@ namespace Softphone
         // Opus декодер для inbound потока
         private OpusDecoder? _opusDecoderInbound;
         private readonly object _opusDecoderLock = new object();
+        private AudioEncoder? _g729InboundDecoder;
+        private AudioEncoder? _g729OutboundDecoder;
+        private static readonly AudioFormat G729Format = new(AudioCodecsEnum.G729, 18, 8000, 1);
         
         // Переопределяем RecordingFilePath для возврата финального MP3 файла
         public new string? RecordingFilePath => _recordingFilePath;
@@ -49,6 +53,8 @@ namespace Softphone
             lock (_lockObject)
             {
                 if (!_isRecording) return;
+                _g729InboundDecoder = null;
+                _g729OutboundDecoder = null;
 
                 try
                 {
@@ -271,7 +277,7 @@ namespace Softphone
             {
                 // Используем тот же метод декодирования, что и для inbound
                 // DecodeRtpPayloadEx принимает payloadID (int), но мы передаем payloadType (byte)
-                DecodedPcm decoded = DecodeRtpPayloadEx(payload, payloadType, SampleRate);
+                DecodedPcm decoded = DecodeRtpPayloadEx(payload, payloadType, SampleRate, outbound: true);
                 if (decoded.Pcm48k == null || decoded.Pcm48k.Length == 0)
                 {
                     if (_outboundRtpPacketsSeen <= 5)
@@ -551,7 +557,7 @@ namespace Softphone
         /// <summary>
         /// Декодирует RTP payload в PCM с информацией об исходной частоте дискретизации
         /// </summary>
-        private DecodedPcm DecodeRtpPayloadEx(byte[] payload, int payloadID, int targetSampleRate)
+        private DecodedPcm DecodeRtpPayloadEx(byte[] payload, int payloadID, int targetSampleRate, bool outbound = false)
         {
             try
             {
@@ -590,6 +596,21 @@ namespace Softphone
                         }
                         return new DecodedPcm(Array.Empty<byte>(), 0);
                     
+                    case 18: // G.729
+                        codecName = "G.729";
+                        sourceSampleRate = 8000;
+                        short[] pcm;
+                        lock (_lockObject)
+                        {
+                            var decoder = outbound ? (_g729OutboundDecoder ??= new AudioEncoder())
+                                : (_g729InboundDecoder ??= new AudioEncoder());
+                            pcm = decoder.DecodeAudio(payload, G729Format);
+                        }
+                        short[] resampled = ResampleShortArray(pcm, sourceSampleRate, targetSampleRate, shouldLog);
+                        result = new byte[resampled.Length * sizeof(short)];
+                        Buffer.BlockCopy(resampled, 0, result, 0, result.Length);
+                        break;
+
                     case 111: // Opus - обычно 48kHz
                         codecName = "Opus";
                         sourceSampleRate = 48000;

@@ -18,6 +18,7 @@ namespace Softphone.Service.Contracts
         public string WindowTitle { get; init; } = "";
         public DateTime CallStartTime { get; init; }
         public bool IsOriginateCall { get; init; }
+        public long? KommoLeadId { get; init; }
         public CallStateDto State { get; init; } = new();
     }
 

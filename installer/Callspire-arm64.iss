@@ -32,4 +32,4 @@ Name: "{group}\Callspire"; Filename: "{app}\Callspire.exe"
 Name: "{autodesktop}\Callspire"; Filename: "{app}\Callspire.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Callspire.exe"; Description: "{cm:LaunchProgram,Callspire}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Callspire.exe"; Description: "{cm:LaunchProgram,Callspire}"; Flags: nowait postinstall runasoriginaluser skipifsilent

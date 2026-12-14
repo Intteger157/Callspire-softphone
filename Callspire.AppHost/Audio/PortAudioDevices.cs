@@ -60,7 +60,8 @@ namespace Softphone
 
             try
             {
-                var source = new PortAudioAudioSource(options.CaptureDeviceIndex, sampleRate: AEC_SAMPLE_RATE);
+                var source = new PortAudioAudioSource(options.CaptureDeviceIndex, sampleRate: AEC_SAMPLE_RATE,
+                    encoder: encoder, preferredPayloadFormatId: options.PreferredPayloadFormatId);
                 var sink = new PortAudioSink(options.RenderDeviceIndex, sampleRate: AEC_SAMPLE_RATE, audioEncoder: encoder);
 
                 if (options.EnableEchoCancellation)

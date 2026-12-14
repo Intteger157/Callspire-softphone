@@ -187,24 +187,10 @@ namespace Softphone
 
                 if (uri.Host == "provision")
                 {
-                    var provParams = ParseQueryString(uri.Query);
-                    string? tokenId = provParams.ContainsKey("token") ? provParams["token"] : null;
-                    string? proxy = provParams.ContainsKey("proxy") ? provParams["proxy"] : null;
-                    if (string.IsNullOrEmpty(tokenId) || string.IsNullOrEmpty(proxy))
-                    {
-                        Debug.WriteLine("[App] provision URL missing token or proxy parameter");
-                        return;
-                    }
-                    Debug.WriteLine($"[App] Provision token received (proxy={proxy})");
-                    var mw = this.MainWindow as MainWindow;
-                    if (mw != null)
-                    {
-                        _ = mw.HandleProvisionTokenAsync(tokenId!, proxy!);
-                    }
+                    if (MainWindow is MainWindow mw)
+                        mw.HandleProvisionLink(protocolUrl);
                     else
-                    {
-                        _pendingProvision = (tokenId!, proxy!);
-                    }
+                        _pendingProvision = protocolUrl;
                     return;
                 }
 
@@ -254,9 +240,11 @@ namespace Softphone
         // Временное хранилище для звонка из браузера, если MainWindow еще не создан
         private (string phoneNumber, long? leadId)? _pendingBrowserCall = null;
         private string? _pendingProtocolCall = null;
+        internal bool HasPendingBrowserCall => _pendingBrowserCall.HasValue ||
+            (Uri.TryCreate(_pendingProtocolCall, UriKind.Absolute, out var uri) && uri.Host == "call");
         // Pending provisioning request that arrived via ``callspire://provision``
         // before MainWindow existed. Consumed by GetPendingProvision.
-        private (string tokenId, string proxy)? _pendingProvision = null;
+        private string? _pendingProvision;
 
         /// <summary>
         /// Вызывается MainWindow после создания для обработки отложенного звонка из браузера
@@ -277,10 +265,9 @@ namespace Softphone
 
         /// <summary>
         /// Retrieves a pending provisioning request that arrived before MainWindow
-        /// was created. MainWindow should call this on startup and run the
-        /// returned (token, proxy) pair through <c>HandleProvisionTokenAsync</c>.
+        /// was created.
         /// </summary>
-        public (string tokenId, string proxy)? GetPendingProvision()
+        public string? GetPendingProvision()
         {
             var p = _pendingProvision;
             _pendingProvision = null;

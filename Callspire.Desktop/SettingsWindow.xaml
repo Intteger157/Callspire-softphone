@@ -7,12 +7,13 @@
         Title="Settings" Height="680" Width="980"
         MinHeight="620" MinWidth="900"
         WindowStyle="None" 
-        AllowsTransparency="False"
+        AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" ResizeBorderThickness="8,8,8,8" GlassFrameThickness="0"/>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="8,8,8,8" GlassFrameThickness="0"
+                      CornerRadius="0"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
         <local:ThemeIconConverter x:Key="ThemeIconConverter"/>
@@ -57,7 +58,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBlueBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.55"/>
@@ -92,7 +93,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBlueBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.55"/>
@@ -177,7 +178,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#4752C4"/>
+                                <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Background" Value="#4A4A4A"/>
@@ -191,8 +192,8 @@
 
         <Style x:Key="ConnectionOutlineButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource AccentBlueBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBlueBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="14,7"/>
             <Setter Property="FontSize" Value="12"/>
@@ -212,7 +213,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="#185865F2"/>
+                                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="b" Property="Opacity" Value="0.45"/>
@@ -222,13 +223,81 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="AppearanceCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BackgroundMediumBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+        <Style x:Key="AppearanceColorListStyle" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Margin" Value="0,12,0,0"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained"/>
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="14" Height="14"
+                                     Fill="{Binding SwatchBrush}" Stroke="{DynamicResource BorderBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                        <Setter Property="Margin" Value="0,0,6,6"/>
+                        <Setter Property="Padding" Value="9,5"/>
+                        <Setter Property="MinHeight" Value="32"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Chip" CornerRadius="16" BorderThickness="1"
+                                            Background="Transparent" BorderBrush="{DynamicResource BorderBrush}"
+                                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                                        <ContentPresenter VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Chip" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Chip" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                            <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
     
-    <!-- Surface (clipped) + Stroke overlay (does not affect layout), so corners stay rounded and close button can sit flush -->
-    <Grid SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <local:RoundedWindowGrid Style="{StaticResource RoundedWindowGridStyle}">
         <Border x:Name="WindowSurface"
                 Background="{DynamicResource BackgroundDarkBrush}"
-                CornerRadius="8"
+                CornerRadius="16"
                 ClipToBounds="False"
                 SnapsToDevicePixels="True"
                 Margin="0">
@@ -242,7 +311,7 @@
             <Border x:Name="TitleBarBorder"
                     Grid.Row="0"
                     Background="{DynamicResource BackgroundMediumBrush}" 
-                    CornerRadius="8,8,0,0"
+                    CornerRadius="16,16,0,0"
                     ClipToBounds="False"
                     Margin="0">
                 <Grid MouseDown="TitleBar_MouseDown">
@@ -273,7 +342,7 @@
                 <Border x:Name="SidebarBorder"
                        Grid.Column="0" Background="{DynamicResource BackgroundMediumBrush}" 
                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0"
-                       CornerRadius="0,0,0,8" ClipToBounds="True">
+                       CornerRadius="0,0,0,16" ClipToBounds="True">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*"/>
@@ -473,7 +542,7 @@
                                     <ic:SymbolIcon Symbol="ArrowDownload"
                                                    Width="20" Height="20"
                                                    IconVariant="Regular"
-                                                   Foreground="{DynamicResource AccentBlueBrush}"
+                                                   Foreground="{DynamicResource AccentTextBrush}"
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,10,0"/>
                                     <TextBlock Text="Updates"
@@ -517,7 +586,7 @@
                                                         </Border>
                                                         <ControlTemplate.Triggers>
                                                             <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Background" Value="#4752C4"/>
+                                                                <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                                                             </Trigger>
                                                             <Trigger Property="IsEnabled" Value="False">
                                                                 <Setter Property="Background" Value="#4A4A4A"/>
@@ -540,11 +609,11 @@
                         <!-- Page header -->
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
                             <Border Width="40" Height="40" CornerRadius="10"
-                                    Background="#145865F2"
+                                    Background="{DynamicResource AccentSubtleBrush}"
                                     VerticalAlignment="Center" Margin="0,0,12,0">
                                 <ic:SymbolIcon Symbol="PlugConnected" Width="20" Height="20"
                                                IconVariant="Filled"
-                                               Foreground="{DynamicResource AccentBlueBrush}"
+                                               Foreground="{DynamicResource AccentTextBrush}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
@@ -578,7 +647,7 @@
                                         <ic:SymbolIcon Symbol="PersonAccounts"
                                                        Width="20" Height="20"
                                                        IconVariant="Regular"
-                                                       Foreground="{DynamicResource AccentBlueBrush}"
+                                                       Foreground="{DynamicResource AccentTextBrush}"
                                                        VerticalAlignment="Center"
                                                        Margin="0,0,10,0"/>
                                         <TextBlock Text="Primary Connection"
@@ -1029,7 +1098,7 @@
                                                                 </Border>
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter Property="Background" Value="#4752C4"/>
+                                                                        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                                                                     </Trigger>
                                                                     <Trigger Property="IsEnabled" Value="False">
                                                                         <Setter Property="Background" Value="#4A4A4A"/>
@@ -1069,14 +1138,14 @@
                                                                        Symbol="AddCircle"
                                                                        Width="16" Height="16"
                                                                        IconVariant="Regular"
-                                                                       Foreground="{DynamicResource AccentBlueBrush}"
+                                                                       Foreground="{DynamicResource AccentTextBrush}"
                                                                        VerticalAlignment="Center"
                                                                        Margin="0,0,8,0"/>
                                                         <TextBlock x:Name="LinkText"
                                                                   Text="Add additional connection"
                                                                   FontSize="13"
                                                                   FontWeight="Medium"
-                                                                  Foreground="{DynamicResource AccentBlueBrush}"
+                                                                  Foreground="{DynamicResource AccentTextBrush}"
                                                                   VerticalAlignment="Center"/>
                                                     </StackPanel>
                                                 </Border>
@@ -1113,7 +1182,7 @@
                                         <ic:SymbolIcon Symbol="PhoneDesktop"
                                                        Width="20" Height="20"
                                                        IconVariant="Regular"
-                                                       Foreground="{DynamicResource AccentBlueBrush}"
+                                                       Foreground="{DynamicResource AccentTextBrush}"
                                                        VerticalAlignment="Center"
                                                        Margin="0,0,10,0"/>
                                         <TextBlock Text="Additional Connection"
@@ -1125,7 +1194,7 @@
                                                    Text="SIP"
                                                    FontSize="11"
                                                    FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource AccentBlueBrush}"
+                                                   Foreground="{DynamicResource AccentTextBrush}"
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,0,0"
                                                    Opacity="0.95"/>
@@ -1409,288 +1478,194 @@
                     </StackPanel>
 
                     <!-- Audio Settings View -->
-                    <Grid Name="AudioSettingsView" Visibility="Collapsed" Margin="30,20">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                    <StackPanel Name="AudioSettingsView" Visibility="Collapsed" Margin="30,20">
+                        <StackPanel.Resources>
+                            <Style x:Key="AudioSectionTitleStyle" TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                <Setter Property="FontSize" Value="15"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </Style>
+                            <Style x:Key="AudioLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource AudioSectionTitleStyle}">
+                                <Setter Property="FontSize" Value="13"/>
+                                <Setter Property="Margin" Value="0,0,0,5"/>
+                            </Style>
+                            <Style x:Key="AudioHintStyle" TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                <Setter Property="FontSize" Value="12"/>
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                            </Style>
+                            <Style x:Key="RingtoneVolumeTrackButtonStyle" TargetType="RepeatButton">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Grid Background="Transparent">
+                                                <Border Height="4" CornerRadius="2"
+                                                        Background="{TemplateBinding Background}"/>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </StackPanel.Resources>
 
-                        <TextBlock Grid.Row="0" Text="Audio Settings"
-                                  FontSize="20"
-                                  FontWeight="SemiBold"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  Margin="0,0,0,16"/>
+                        <TextBlock Text="Audio" FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,16"/>
 
-                        <StackPanel Grid.Row="1" Orientation="Vertical" Margin="0,0,0,0">
-                            <!-- Devices card -->
-                            <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                    CornerRadius="12"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"
-                                    Padding="18,14"
-                                    Margin="0,0,0,14">
-                                <StackPanel>
-                                    <TextBlock Text="Devices"
-                                              FontSize="14"
-                                              FontWeight="SemiBold"
-                                              Foreground="{DynamicResource TextPrimaryBrush}"
-                                              Margin="0,0,0,10"/>
-
-                                    <!-- Microphone -->
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                            <TextBlock Text="Microphone"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                                      FontSize="13"
-                                                      FontWeight="SemiBold"
-                                                      Margin="0,0,0,2"/>
-                                            <TextBlock Text="Microphone device"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                      FontSize="12"/>
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                 Name="MicrophoneComboBox"
-                                                 Style="{DynamicResource ModernComboBoxStyle}"
-                                                 MinWidth="320"
-                                                 VerticalAlignment="Center"
-                                                 DisplayMemberPath="Name"
-                                                 SelectionChanged="MicrophoneComboBox_SelectionChanged"/>
-                                    </Grid>
-
-                                    <!-- Speaker -->
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                            <TextBlock Text="Speaker"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                                      FontSize="13"
-                                                      FontWeight="SemiBold"
-                                                      Margin="0,0,0,2"/>
-                                            <TextBlock Text="Speaker device"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                      FontSize="12"/>
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                 Name="SpeakerComboBox"
-                                                 Style="{DynamicResource ModernComboBoxStyle}"
-                                                 MinWidth="320"
-                                                 VerticalAlignment="Center"
-                                                 DisplayMemberPath="Name"
-                                                 SelectionChanged="SpeakerComboBox_SelectionChanged"/>
-                                    </Grid>
+                        <Border Style="{StaticResource AppearanceCardStyle}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <ic:SymbolIcon Symbol="Mic" IconVariant="Regular" Width="18" Height="18"
+                                                   Foreground="{DynamicResource AccentTextBrush}" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Call devices" Style="{StaticResource AudioSectionTitleStyle}"/>
                                 </StackPanel>
-                            </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Microphone" Style="{StaticResource AudioLabelStyle}"/>
+                                        <ComboBox x:Name="MicrophoneComboBox" Height="38" DisplayMemberPath="Name"
+                                                  AutomationProperties.Name="Microphone"
+                                                  Style="{DynamicResource ModernComboBoxStyle}"
+                                                  SelectionChanged="AudioSelectionChanged"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Speaker" Style="{StaticResource AudioLabelStyle}"/>
+                                        <ComboBox x:Name="SpeakerComboBox" Height="38" DisplayMemberPath="Name"
+                                                  AutomationProperties.Name="Speaker"
+                                                  Style="{DynamicResource ModernComboBoxStyle}"
+                                                  SelectionChanged="AudioSelectionChanged"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="These devices apply to SIP calls. For WebRTC, use Audio devices during a call."
+                                           Style="{StaticResource AudioHintStyle}" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </Border>
 
-                            <!-- Codec card -->
-                            <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                    CornerRadius="12"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"
-                                    Padding="18,14"
-                                    Margin="0,0,0,14">
-                                <StackPanel>
-                                    <TextBlock Text="Codec"
-                                              FontSize="14"
-                                              FontWeight="SemiBold"
-                                              Foreground="{DynamicResource TextPrimaryBrush}"
-                                              Margin="0,0,0,10"/>
-
-                                    <!-- Audio codec -->
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                            <TextBlock Text="Audio codec"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                                      FontSize="13"
-                                                      FontWeight="SemiBold"
-                                                      Margin="0,0,0,2"/>
-                                            <TextBlock Text="Preferred codec for calls"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                      FontSize="12"/>
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                 Name="AudioCodecComboBox"
-                                                 Style="{DynamicResource ModernComboBoxStyle}"
-                                                 MinWidth="320"
-                                                 VerticalAlignment="Center"
-                                                 SelectionChanged="AudioCodecComboBox_SelectionChanged">
-                                            <ComboBoxItem Content="G.711 μ-law (PCMU) - Standard" Tag="PCMU" IsSelected="True"/>
-                                            <ComboBoxItem Content="G.711 A-law (PCMA) - Standard" Tag="PCMA"/>
-                                            <ComboBoxItem Content="G.722 - High Quality" Tag="G722"/>
-                                            <ComboBoxItem Content="Opus - Best Quality" Tag="opus"/>
-                                        </ComboBox>
-                                    </Grid>
-
-                                    <!-- Sample rate -->
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                            <TextBlock Text="Sample rate"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                                      FontSize="13"
-                                                      FontWeight="SemiBold"
-                                                      Margin="0,0,0,2"/>
-                                            <TextBlock Text="Audio quality (Hz)"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                      FontSize="12"/>
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                 Name="SampleRateComboBox"
-                                                 Style="{DynamicResource ModernComboBoxStyle}"
-                                                 MinWidth="320"
-                                                 VerticalAlignment="Center"
-                                                 SelectionChanged="SampleRateComboBox_SelectionChanged">
-                                            <ComboBoxItem Content="8000 Hz (Standard)" Tag="8000"/>
-                                            <ComboBoxItem Content="16000 Hz (High Quality)" Tag="16000" IsSelected="True"/>
-                                        </ComboBox>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Ringtone card -->
-                            <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                    CornerRadius="12"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"
-                                    Padding="18,14"
-                                    Margin="0,0,0,16">
-                                <StackPanel>
-                                    <TextBlock Text="Ringtone"
-                                              FontSize="14"
-                                              FontWeight="SemiBold"
-                                              Foreground="{DynamicResource TextPrimaryBrush}"
-                                              Margin="0,0,0,10"/>
-
-                                    <!-- Ringtone sound -->
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                            <TextBlock Text="Ringtone sound"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                                      FontSize="13"
-                                                      FontWeight="SemiBold"
-                                                      Margin="0,0,0,2"/>
-                                            <TextBlock Text="Sound played on incoming call"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                      FontSize="12"/>
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                 Name="RingtoneSoundComboBox"
-                                                 Style="{DynamicResource ModernComboBoxStyle}"
-                                                 MinWidth="320"
-                                                 VerticalAlignment="Center"
-                                                 SelectionChanged="RingtoneSoundComboBox_SelectionChanged">
-                                            <ComboBoxItem Content="WAV file (ringtone/incoming_call.wav)" Tag="wav" IsSelected="True"/>
+                        <Border Style="{StaticResource AppearanceCardStyle}">
+                            <StackPanel>
+                                <DockPanel LastChildFill="True" Margin="0,0,0,12">
+                                    <Button x:Name="RingtonePreviewButton" DockPanel.Dock="Right" Content="Preview"
+                                            Style="{StaticResource ConnectionOutlineButtonStyle}"
+                                            Click="RingtonePreviewButton_Click"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Speaker2" IconVariant="Regular" Width="18" Height="18"
+                                                       Foreground="{DynamicResource AccentTextBrush}" Margin="0,0,8,0"/>
+                                        <TextBlock Text="Incoming ringtone" Style="{StaticResource AudioSectionTitleStyle}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Sound" Style="{StaticResource AudioLabelStyle}"/>
+                                        <ComboBox x:Name="RingtoneSoundComboBox" Height="38" SelectedIndex="0"
+                                                  AutomationProperties.Name="Ringtone sound"
+                                                  Style="{DynamicResource ModernComboBoxStyle}"
+                                                  SelectionChanged="AudioSelectionChanged">
+                                            <ComboBoxItem Content="WAV ringtone" Tag="wav"/>
                                             <ComboBoxItem Content="Built-in tone" Tag="tone"/>
                                         </ComboBox>
-                                    </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Output device" Style="{StaticResource AudioLabelStyle}"/>
+                                        <ComboBox x:Name="RingtoneDeviceComboBox" Height="38" DisplayMemberPath="Name"
+                                                  AutomationProperties.Name="Ringtone output device"
+                                                  Style="{DynamicResource ModernComboBoxStyle}"
+                                                  SelectionChanged="AudioSelectionChanged"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="44"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Volume" Style="{StaticResource AudioLabelStyle}" Margin="0"/>
+                                    <Slider Grid.Column="1" x:Name="RingtoneVolumeSlider"
+                                            Minimum="0" Maximum="100" Value="70" TickFrequency="1"
+                                            SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            AutomationProperties.Name="Ringtone volume"
+                                            ValueChanged="RingtoneVolumeSlider_ValueChanged"
+                                            Height="22" VerticalAlignment="Center" Margin="12,0,4,0">
+                                        <Slider.Template>
+                                            <ControlTemplate TargetType="Slider">
+                                                <Track x:Name="PART_Track">
+                                                    <Track.DecreaseRepeatButton>
+                                                        <RepeatButton Command="Slider.DecreaseLarge"
+                                                                      Style="{StaticResource RingtoneVolumeTrackButtonStyle}"
+                                                                      Background="{DynamicResource AccentTextBrush}"/>
+                                                    </Track.DecreaseRepeatButton>
+                                                    <Track.IncreaseRepeatButton>
+                                                        <RepeatButton Command="Slider.IncreaseLarge"
+                                                                      Style="{StaticResource RingtoneVolumeTrackButtonStyle}"
+                                                                      Background="{DynamicResource CallQualityEmptyBrush}"/>
+                                                    </Track.IncreaseRepeatButton>
+                                                    <Track.Thumb>
+                                                        <Thumb Width="16" Height="16">
+                                                            <Thumb.Template>
+                                                                <ControlTemplate TargetType="Thumb">
+                                                                    <Ellipse Fill="{DynamicResource AccentTextBrush}"/>
+                                                                </ControlTemplate>
+                                                            </Thumb.Template>
+                                                        </Thumb>
+                                                    </Track.Thumb>
+                                                </Track>
+                                            </ControlTemplate>
+                                        </Slider.Template>
+                                    </Slider>
+                                    <TextBlock Grid.Column="2" x:Name="RingtoneVolumeValueTextBlock" Text="70%"
+                                               Style="{StaticResource AudioHintStyle}"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
-                                    <!-- Output device -->
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                            <TextBlock Text="Output device"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                                      FontSize="13"
-                                                      FontWeight="SemiBold"
-                                                      Margin="0,0,0,2"/>
-                                            <TextBlock Text="Where the ringtone is played"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                      FontSize="12"/>
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                 Name="RingtoneDeviceComboBox"
-                                                 Style="{DynamicResource ModernComboBoxStyle}"
-                                                 MinWidth="320"
-                                                 VerticalAlignment="Center"
-                                                 DisplayMemberPath="Name"
-                                                 SelectionChanged="RingtoneDeviceComboBox_SelectionChanged"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,0,0,6">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0"
-                                                  Text="Ringtone volume"
-                                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                                  FontSize="12"
-                                                  VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1"
-                                                  Name="RingtoneVolumeValueTextBlock"
-                                                  Text="70%"
-                                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                                  FontSize="12"
-                                                  VerticalAlignment="Center"/>
-                                    </Grid>
-
-                                    <Slider Name="RingtoneVolumeSlider"
-                                            Minimum="0"
-                                            Maximum="100"
-                                            Value="70"
-                                            Margin="0,0,0,0"
-                                            ValueChanged="RingtoneVolumeSlider_ValueChanged"/>
+                        <Border Style="{StaticResource AppearanceCardStyle}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <ic:SymbolIcon Symbol="PlugConnected" IconVariant="Regular" Width="18" Height="18"
+                                                   Foreground="{DynamicResource AccentTextBrush}" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Codec negotiation" Style="{StaticResource AudioSectionTitleStyle}"/>
                                 </StackPanel>
-                            </Border>
+                                <TextBlock Text="Each call automatically negotiates a codec with the PBX."
+                                           Style="{StaticResource AudioHintStyle}" Margin="0,0,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="SIP" Style="{StaticResource AudioLabelStyle}"/>
+                                        <TextBlock Text="G.711 A-law and μ-law. G.729 over WASAPI."
+                                                   Style="{StaticResource AudioHintStyle}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="WebRTC" Style="{StaticResource AudioLabelStyle}"/>
+                                        <TextBlock Text="Opus, G.711 and G.722. Enable Opus on MikoPBX for wideband audio."
+                                                   Style="{StaticResource AudioHintStyle}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
-                            <Button Content="Save Audio Settings"
-                                   Name="SaveAudioSettingsButton"
-                                   Background="{DynamicResource AccentBlueBrush}"
-                                   Foreground="White"
-                                   BorderThickness="0"
-                                   Padding="22,10"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Cursor="Hand"
-                                   Click="SaveAudioSettingsButton_Click"
-                                   HorizontalAlignment="Left">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}"
-                                                            CornerRadius="6"
-                                                            SnapsToDevicePixels="True">
-                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter Property="Background" Value="#4752C4"/>
-                                                        </Trigger>
-                                                        <Trigger Property="IsEnabled" Value="False">
-                                                            <Setter Property="Background" Value="#4A4A4A"/>
-                                                            <Setter Property="Foreground" Value="#6A6A6A"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </StackPanel>
-                    </Grid>
+                        <DockPanel LastChildFill="True">
+                            <Button x:Name="SaveAudioSettingsButton" DockPanel.Dock="Right" Content="Save Audio Settings"
+                                    Style="{StaticResource ConnectionAccentButtonStyle}" Click="SaveAudioSettingsButton_Click"/>
+                            <TextBlock x:Name="AudioSettingsStatus" Style="{StaticResource AudioHintStyle}"
+                                       VerticalAlignment="Center" Margin="0,0,14,0"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                    </StackPanel>
 
                     <!-- Appearance Settings View -->
                     <Grid Name="AppearanceSettingsView" Visibility="Collapsed" Margin="30,20">
@@ -1709,14 +1684,10 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <Border Grid.Row="0"
-                                    Background="{DynamicResource BackgroundMediumBrush}"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="12"
-                                    Padding="18,14">
+                            <Border Grid.Row="0" Style="{StaticResource AppearanceCardStyle}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -1736,7 +1707,9 @@
                                     <ComboBox Grid.Column="1"
                                              Name="ThemeModeComboBox"
                                              Style="{DynamicResource ModernComboBoxStyle}"
-                                             MinWidth="280"
+                                             MinWidth="220"
+                                             AutomationProperties.Name="Theme mode"
+                                             SelectionChanged="AppearanceSelectionChanged"
                                              HorizontalAlignment="Right"
                                              VerticalAlignment="Center">
                                 <ComboBox.ItemTemplate>
@@ -1751,7 +1724,7 @@
                                                           Width="20"
                                                           Height="20"
                                                           IconVariant="Regular"
-                                                          Foreground="{DynamicResource AccentBlueBrush}"
+                                                          Foreground="{DynamicResource AccentTextBrush}"
                                                           VerticalAlignment="Center"
                                                           Margin="0,0,12,0"/>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -1774,40 +1747,29 @@
                                 </Grid>
                             </Border>
 
-                            <Button Grid.Row="1"
-                                   Name="ApplyThemeButton"
-                                   Content="Apply Theme"
-                                   Background="{DynamicResource AccentBlueBrush}"
-                                   Foreground="White"
-                                   BorderThickness="0"
-                                   Padding="20,10"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Cursor="Hand"
-                                   Click="ApplyThemeButton_Click"
-                                   HorizontalAlignment="Left"
-                                   Margin="0,16,0,0">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}"
-                                                            CornerRadius="6"
-                                                            SnapsToDevicePixels="True">
-                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter Property="Background" Value="#4752C4"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
+                            <Border Grid.Row="1" Style="{StaticResource AppearanceCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="Base color" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="Tint backgrounds, surfaces, and borders"
+                                               FontSize="12" Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <ListBox x:Name="ThemeBaseColorList" Style="{StaticResource AppearanceColorListStyle}"
+                                             AutomationProperties.Name="Base color" SelectionChanged="AppearanceSelectionChanged"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="2" Style="{StaticResource AppearanceCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="Accent color" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="Color for primary buttons, selection, and focus"
+                                               FontSize="12" Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <ListBox x:Name="ThemeAccentColorList" Style="{StaticResource AppearanceColorListStyle}"
+                                             AutomationProperties.Name="Accent color" SelectionChanged="AppearanceSelectionChanged"/>
+                                </StackPanel>
+                            </Border>
+
                         </Grid>
                     </Grid>
 
@@ -1846,7 +1808,7 @@
                                           FontSize="12"
                                           Margin="0,0,0,4"/>
                                 <TextBlock Text="Recording is available in WebRTC mode only." 
-                                          Foreground="{DynamicResource AccentBlueBrush}"
+                                          Foreground="{DynamicResource AccentTextBrush}"
                                           FontSize="11"
                                           TextWrapping="Wrap"
                                           Opacity="0.85"
@@ -1879,7 +1841,7 @@
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="Background" Value="#4752C4"/>
+                                                        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -2273,7 +2235,7 @@
                                                                     </Border>
                                                                     <ControlTemplate.Triggers>
                                                                         <Trigger Property="IsMouseOver" Value="True">
-                                                                            <Setter Property="Background" Value="#4752C4"/>
+                                                                            <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                                                                         </Trigger>
                                                                         <Trigger Property="IsEnabled" Value="False">
                                                                             <Setter Property="Background" Value="#4A4A4A"/>
@@ -2359,7 +2321,7 @@
                                                                 </Border>
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter Property="Background" Value="#4752C4"/>
+                                                                        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                                                                     </Trigger>
                                                                     <Trigger Property="IsEnabled" Value="False">
                                                                         <Setter Property="Background" Value="#4A4A4A"/>
@@ -2656,10 +2618,20 @@
                 Background="Transparent"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
-                CornerRadius="8"
                 SnapsToDevicePixels="True"
                 IsHitTestVisible="False"
-                Visibility="Collapsed"/>
-    </Grid>
+                Visibility="Collapsed">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="CornerRadius" Value="16"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=WindowState}" Value="Maximized">
+                            <Setter Property="CornerRadius" Value="0"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+        </Border>
+    </local:RoundedWindowGrid>
 </Window>
 

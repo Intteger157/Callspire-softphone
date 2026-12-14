@@ -2,7 +2,6 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace Softphone
 {
@@ -61,9 +60,6 @@ namespace Softphone
                 return;
             }
 
-            // Update Win11-only brush overrides.
-            TryApplyWin11OverridesToAppResources(effectiveMode);
-
             // Re-apply DWM attributes to all windows (best-effort).
             foreach (Window w in Application.Current.Windows)
             {
@@ -71,12 +67,12 @@ namespace Softphone
             }
         }
 
-        public static void TryApplyWin11OverridesToAppResources(ThemeMode effectiveMode)
+        public static void ApplyWin11Overrides(ThemeMode effectiveMode, ThemeColorPreset baseColor)
         {
             if (Application.Current == null) return;
             if (!Application.Current.Dispatcher.CheckAccess())
             {
-                Application.Current.Dispatcher.BeginInvoke(new Action(() => TryApplyWin11OverridesToAppResources(effectiveMode)));
+                Application.Current.Dispatcher.BeginInvoke(new Action(() => ApplyWin11Overrides(effectiveMode, baseColor)));
                 return;
             }
 
@@ -109,17 +105,18 @@ namespace Softphone
             if (!IsWindows11OrGreater())
             {
                 if (idx >= 0) merged.RemoveAt(idx);
-                if (controlsIdx >= 0) merged.RemoveAt(controlsIdx);
+                if (controlsIdx >= 0) merged.RemoveAt(idx >= 0 && idx < controlsIdx ? controlsIdx - 1 : controlsIdx);
                 return;
             }
 
             var desired = effectiveMode == ThemeMode.Light ? Win11LightOverridesUri : Win11DarkOverridesUri;
-            var rd = new ResourceDictionary { Source = new Uri(desired, UriKind.Relative) };
+            var rd = new ResourceDictionary { Source = new Uri("/Callspire;component/" + desired, UriKind.Relative) };
+            ThemePalette.ApplyBase(rd, effectiveMode, baseColor);
             if (idx >= 0) merged[idx] = rd;
             else merged.Add(rd);
 
             // Win11 control sizing/visual tweaks (ComboBox etc.)
-            var controlsRd = new ResourceDictionary { Source = new Uri(Win11ControlsUri, UriKind.Relative) };
+            var controlsRd = new ResourceDictionary { Source = new Uri("/Callspire;component/" + Win11ControlsUri, UriKind.Relative) };
             if (controlsIdx >= 0) merged[controlsIdx] = controlsRd;
             else merged.Add(controlsRd);
         }
@@ -128,48 +125,15 @@ namespace Softphone
         {
             try
             {
-                // Win10 needs an explicit 1px stroke for window separation.
-                // On Win11 we prefer native DWM chrome (mica + shadow) and keep the WPF stroke hidden
-                // to avoid double borders.
-                TrySetWindowStrokeVisibility(window, visible: !IsWindows11OrGreater());
+                TrySetWindowStrokeVisibility(window, visible: window.AllowsTransparency || !IsWindows11OrGreater());
+                if (window.AllowsTransparency)
+                    return;
+
+                if (window is not CustomMessageBox)
+                    window.SetResourceReference(Control.BackgroundProperty, "BackgroundDarkBrush");
 
                 if (IsWindows11OrGreater())
-                {
-                    // Win11: все окна непрозрачные для единообразия
-                    // Non-layered window so DWM can draw Mica + rounded corners.
-                    window.AllowsTransparency = false;
-
-                    // Ensure there is a non-black base surface behind any semi-transparent brushes.
-                    // Для CustomMessageBox не устанавливаем фон программно - он уже установлен в XAML
-                    if (!(window is CustomMessageBox))
-                    {
-                        try
-                        {
-                            if (Application.Current != null && Application.Current.TryFindResource("BackgroundDarkBrush") is Brush b)
-                                window.Background = b;
-                        }
-                        catch { }
-                    }
-
-                    // Avoid client-side rounding/clip when using DWM corners (prevents black corner artifacts).
-                    // CustomMessageBox использует WPF скругления, поэтому не отключаем их
                     TryDisableClientRounding(window);
-                }
-                else
-                {
-                    // Win10: все окна непрозрачные для единообразия
-                    window.AllowsTransparency = false;
-                    // Для CustomMessageBox не устанавливаем фон программно - он уже установлен в XAML
-                    if (!(window is CustomMessageBox))
-                    {
-                        try
-                        {
-                            if (Application.Current != null && Application.Current.TryFindResource("BackgroundDarkBrush") is Brush b)
-                                window.Background = b;
-                        }
-                        catch { }
-                    }
-                }
             }
             catch
             {
@@ -200,7 +164,6 @@ namespace Softphone
             // Не применяем DWM эффекты к CustomMessageBox - оно использует WPF скругления и тени
             if (window is CustomMessageBox) return;
 
-            // Rounded corners + Mica + dark titlebar.
             WindowCornerService.TryApplyRoundedCorners(window);
             Windows11BackdropService.TryApply(window, isDark: effectiveMode != ThemeMode.Light);
         }

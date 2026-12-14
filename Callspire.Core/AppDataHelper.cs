@@ -104,6 +104,19 @@ namespace Softphone
             }
         }
 
+        public static void UpdateSettings(Action<AppSettings> update)
+        {
+            lock (_settingsFileLock)
+            {
+                var path = GetSettingsFilePath();
+                var settings = File.Exists(path)
+                    ? JsonConvert.DeserializeObject<AppSettings>(File.ReadAllText(path)) ?? new AppSettings()
+                    : new AppSettings();
+                update(settings);
+                SaveSettings(settings);
+            }
+        }
+
         /// <summary>Persist Kommo source choice: "local" or "gateway".</summary>
         public static void SetKommoConnectionSource(string source)
         {

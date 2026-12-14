@@ -64,7 +64,11 @@ namespace Softphone
 
         public static void SetPendingId(string? originateId)
         {
-            lock (Lock) { _pendingId = originateId; }
+            lock (Lock)
+            {
+                if (_acceptedSessionId == null && HasPendingCallWindowLocked())
+                    _pendingId = originateId;
+            }
         }
 
         public static CallWindow? GetPendingCallWindow()

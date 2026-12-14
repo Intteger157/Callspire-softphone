@@ -34,8 +34,7 @@ namespace Softphone
         private bool _isPaused;
         private bool _isDisposed;
 
-        private AudioFormat? _currentFormat;
-        private readonly List<AudioFormat> _supportedFormats = new();
+        private readonly List<AudioFormat> _supportedFormats;
 
         public event SourceErrorDelegate? OnAudioSinkError;
 
@@ -55,22 +54,8 @@ namespace Softphone
             _audioEncoder = audioEncoder;
             // ~1 s of headroom; jitter target is ~60-100 ms.
             _ring = new PcmRingBuffer(_sampleRate);
-            InitializeSupportedFormats();
-        }
-
-        private void InitializeSupportedFormats()
-        {
-            try
-            {
-                _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.PCMU, _sampleRate, _channels));
-                _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.PCMA, _sampleRate, _channels));
-                _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.G722, _sampleRate, _channels));
-            }
-            catch
-            {
-                _supportedFormats.Clear();
-                try { _supportedFormats.Add(new AudioFormat(AudioCodecsEnum.PCMU, _sampleRate, _channels)); } catch { }
-            }
+            _supportedFormats = audioEncoder?.SupportedFormats
+                .Where(format => format.Codec is AudioCodecsEnum.PCMA or AudioCodecsEnum.PCMU).ToList() ?? new();
         }
 
         public void RestrictFormats(Func<AudioFormat, bool> filter)
@@ -78,22 +63,8 @@ namespace Softphone
             lock (_lock) _supportedFormats.RemoveAll(f => !filter(f));
         }
 
-        public void SetAudioSinkFormat(AudioFormat audioFormat)
-        {
-            lock (_lock)
-            {
-                try
-                {
-                    if (audioFormat.FormatID > 127)
-                    {
-                        _currentFormat = new AudioFormat(AudioCodecsEnum.PCMU, _sampleRate, _channels);
-                        return;
-                    }
-                }
-                catch { }
-                _currentFormat = audioFormat;
-            }
-        }
+        // The negotiated format is supplied with each encoded frame.
+        public void SetAudioSinkFormat(AudioFormat audioFormat) { }
 
         public Task StartAudioSink()
         {
@@ -205,7 +176,7 @@ namespace Softphone
         public List<AudioFormat> GetAudioSinkFormats()
         {
             lock (_lock)
-                return _supportedFormats.Where(f => { try { return f.FormatID <= 127; } catch { return false; } }).ToList();
+                return _supportedFormats.ToList();
         }
 
         public void GotAudioRtp(IPEndPoint remoteEndPoint, uint ssrc, uint seqnum, uint timestamp, int payloadID, bool marker, byte[] payload)

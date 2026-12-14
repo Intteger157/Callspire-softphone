@@ -1187,8 +1187,20 @@ namespace Softphone
         {
             return await FindLeadByContactIdAsync(contactId, phoneNumber);
         }
-        
+
         private async Task<long?> FindLeadByContactIdAsync(long contactId, string phoneNumber)
+        {
+            var lead = await FindCallLeadAsync(contactId, phoneNumber).ConfigureAwait(false);
+            return lead?.Id;
+        }
+
+        internal async Task<string?> GetCallLeadNameAsync(long leadId)
+        {
+            var lead = await GetLeadByIdAsync(leadId).ConfigureAwait(false);
+            return lead?["name"]?.Value<string>();
+        }
+
+        internal async Task<(long Id, string Name)?> FindCallLeadAsync(long contactId, string phoneNumber)
         {
             try
             {
@@ -1327,7 +1339,7 @@ namespace Softphone
                 
                 string latestDateStr = latestOpenLead.createdAt == DateTime.MinValue ? "дата неизвестна" : latestOpenLead.createdAt.ToString("yyyy-MM-dd HH:mm:ss");
                 AppLog.Log($"[AmoCrmService] ✅ Выбрана самая свежая активная сделка {latestOpenLead.id} '{latestOpenLead.name}' для контакта {contactId} (created_at={latestDateStr})");
-                return latestOpenLead.id;
+                return (latestOpenLead.id, latestOpenLead.name);
             }
             catch (Exception ex)
             {

@@ -29,7 +29,7 @@ struct CallspireApp: App {
     }
 }
 
-/// Gives SwiftUI content access to its hosting NSWindow (used to close the call window programmatically).
+/// Gives SwiftUI content access to its hosting NSWindow.
 struct WindowAccessor: NSViewRepresentable {
     var onWindow: (NSWindow) -> Void
     func makeNSView(context: Context) -> NSView {
@@ -128,15 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
-        if let win = state?.mainWindow, win.contentView != nil {
-            if win.isMiniaturized { win.deminiaturize(nil) }
-            win.makeKeyAndOrderFront(nil)
-            // Window is on screen: nothing more for SwiftUI to do.
-            return false
-        }
-        // Main window was closed and torn down: let SwiftUI build a fresh one.
-        return true
+        guard let state else { return true }
+        state.windows.showMain(state: state)
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

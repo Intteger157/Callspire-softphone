@@ -20,12 +20,18 @@
     <SolidColorBrush x:Key="BackgroundMediumBrush" Color="{StaticResource BackgroundMedium}"/>
     <SolidColorBrush x:Key="BackgroundLightBrush" Color="{StaticResource BackgroundLight}"/>
     <SolidColorBrush x:Key="AccentBlueBrush" Color="{StaticResource AccentBlue}"/>
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#A8AFF8"/>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#4752C4"/>
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#3A45C1"/>
+    <SolidColorBrush x:Key="AccentSubtleBrush" Color="#185865F2"/>
     <SolidColorBrush x:Key="AccentGreenBrush" Color="{StaticResource AccentGreen}"/>
     <SolidColorBrush x:Key="AccentRedBrush" Color="{StaticResource AccentRed}"/>
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimary}"/>
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondary}"/>
     <SolidColorBrush x:Key="HoverBackgroundBrush" Color="{StaticResource HoverBackground}"/>
     <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}"/>
+    <SolidColorBrush x:Key="ConnectionAttentionBrush" Color="#E6AA58"/>
+    <SolidColorBrush x:Key="CallerIdSelectedBrush" Color="#303357"/>
 
     <!-- Opaque surfaces for layered dialogs/popups -->
     <SolidColorBrush x:Key="DialogBackgroundBrush" Color="{StaticResource BackgroundDark}"/>
