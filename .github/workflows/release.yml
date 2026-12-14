@@ -131,8 +131,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -142,6 +140,7 @@ jobs:
       - name: Publish complete release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           version="${RELEASE_TAG#v}"
@@ -164,11 +163,6 @@ jobs:
           if [[ "$RELEASE_TAG" == *-* ]]; then
             options+=(--prerelease)
           fi
-          if [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" == tag ]]; then
-            options+=(--notes-from-tag)
-          else
-            options+=(--generate-notes)
-          fi
           if draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
             if [[ "$draft" != true ]]; then
               echo "::error::Release $RELEASE_TAG is already published"
@@ -177,5 +171,12 @@ jobs:
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
             gh release edit "$RELEASE_TAG" --draft=false
           else
+            tag_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '.object | select(.type == "tag") | .sha')"
+            if [[ -n "$tag_sha" ]]; then
+              gh api "repos/$GH_REPO/git/tags/$tag_sha" --jq .message > release-notes.md
+              options+=(--notes-file release-notes.md)
+            else
+              options+=(--generate-notes)
+            fi
             gh release create "$RELEASE_TAG" "${options[@]}" "${files[@]}"
           fi
