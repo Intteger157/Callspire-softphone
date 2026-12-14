@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
@@ -22,6 +22,7 @@ env:
 jobs:
   release-windows-x64:
     name: Windows x64 installer
+    if: github.ref_type == 'tag'
     runs-on: windows-latest
 
     steps:
@@ -40,16 +41,16 @@ jobs:
           architecture: x64
           version: ${{ github.ref_name }}
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Stage Windows x64 installer
+        uses: actions/upload-artifact@v4
         with:
-          files: ${{ steps.installer.outputs.setup }}
-          generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: release-windows-x64
+          path: ${{ steps.installer.outputs.setup }}
+          if-no-files-found: error
 
   release-windows-arm64:
     name: Windows ARM64 installer
+    if: github.ref_type == 'tag'
     runs-on: windows-latest
 
     steps:
@@ -68,17 +69,17 @@ jobs:
           architecture: arm64
           version: ${{ github.ref_name }}
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Stage Windows ARM64 installer
+        uses: actions/upload-artifact@v4
         with:
-          files: ${{ steps.installer.outputs.setup }}
-          generate_release_notes: false
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: release-windows-arm64
+          path: ${{ steps.installer.outputs.setup }}
+          if-no-files-found: error
 
   release-macos:
     name: macOS (${{ matrix.arch_label }})
-    runs-on: macos-latest
+    if: github.ref_type == 'tag'
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
@@ -112,18 +113,69 @@ jobs:
           APP="$(find publish/macos -name 'Callspire.app' -type d | head -1)"
           test -n "$APP"
           ditto -c -k --keepParent "$APP" "Callspire-${VERSION}-macos-${{ matrix.arch_label }}-unsigned.zip"
-          if [[ -f "publish/macos/Callspire-${{ matrix.dmg_suffix }}.dmg" ]]; then
-            mv "publish/macos/Callspire-${{ matrix.dmg_suffix }}.dmg" "Callspire-${VERSION}-macos-${{ matrix.arch_label }}-unsigned.dmg"
-          fi
-          ls -la "Callspire-${VERSION}-macos-${{ matrix.arch_label }}-"* || true
+          mv "publish/macos/Callspire-${{ matrix.dmg_suffix }}.dmg" "Callspire-${VERSION}-macos-${{ matrix.arch_label }}-unsigned.dmg"
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Stage macOS packages
+        uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: release-macos-${{ matrix.arch_label }}
+          path: |
             Callspire-*-macos-${{ matrix.arch_label }}-unsigned.zip
             Callspire-*-macos-${{ matrix.arch_label }}-unsigned.dmg
-          generate_release_notes: false
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          fail_on_unmatched_files: false
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub release
+    needs: [release-windows-x64, release-windows-arm64, release-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          files=()
+          for arch in x64 arm64; do
+            files+=(
+              "release-assets/Callspire-$version-win-$arch-setup.exe"
+              "release-assets/Callspire-$version-macos-$arch-unsigned.zip"
+              "release-assets/Callspire-$version-macos-$arch-unsigned.dmg"
+            )
+          done
+          for file in "${files[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Missing release asset $file"
+              exit 1
+            fi
+          done
+
+          options=(--title "Callspire $version" --verify-tag)
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          if [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" == tag ]]; then
+            options+=(--notes-from-tag)
+          else
+            options+=(--generate-notes)
+          fi
+          if draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "$draft" != true ]]; then
+              echo "::error::Release $RELEASE_TAG is already published"
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" --draft=false
+          else
+            gh release create "$RELEASE_TAG" "${options[@]}" "${files[@]}"
+          fi
