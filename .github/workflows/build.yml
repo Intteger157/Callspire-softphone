@@ -130,7 +130,7 @@ jobs:
   # ─── macOS app (Intel x64) ─────────────────────────────────────────────
   build-macos-x64:
     name: macOS x64
-    runs-on: macos-latest
+    runs-on: macos-26-intel
 
     steps:
       - uses: actions/checkout@v4
