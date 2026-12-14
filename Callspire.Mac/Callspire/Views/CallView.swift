@@ -8,11 +8,18 @@ struct CallView: View {
     @State private var kommo: ActiveCallKommoContext?
 
     private var call: CallState { info.state }
-    private var title: String { call.callerDisplay.isEmpty ? info.phoneNumber : call.callerDisplay }
+    private var title: String { info.phoneNumber.isEmpty ? call.callerDisplay : info.phoneNumber }
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
 
+    private var callerName: String? {
+        let display = call.callerDisplay
+        let suffix = " (\(info.phoneNumber))"
+        let name = display.hasSuffix(suffix) ? String(display.dropLast(suffix.count)) : display
+        return name.isEmpty || name == title ? nil : name
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .center, spacing: 22) {
             if !call.showIncomingButtons {
                 VStack(spacing: 12) {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 5), count: 3), spacing: 5) {
@@ -41,22 +48,24 @@ struct CallView: View {
                 .frame(width: 124)
             }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    callDetails
-                    if call.showIncomingButtons {
-                        HStack(spacing: 18) {
-                            callButton("Decline", symbol: "phone.down.fill", color: .red) { state.callVerb("reject") }
-                            callButton("Answer", symbol: "phone.fill", color: .green) { state.callVerb("answer") }
-                                .keyboardShortcut(.defaultAction)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: call.showIncomingButtons ? .center : .leading, spacing: 12) {
+                        callDetails
+                        if call.showIncomingButtons {
+                            HStack(spacing: 18) {
+                                callButton("Decline", symbol: "phone.down.fill", color: .red) { state.callVerb("reject") }
+                                callButton("Answer", symbol: "phone.fill", color: .green) { state.callVerb("answer") }
+                                    .keyboardShortcut(.defaultAction)
+                            }
                         }
-                        .padding(.top, 8)
                     }
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height,
+                           alignment: call.showIncomingButtons ? .center : .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: state.main.amoCrmConfigured) {
             kommo = nil
             guard state.main.amoCrmConfigured else { return }
@@ -66,18 +75,17 @@ struct CallView: View {
     }
 
     private var callDetails: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: call.showIncomingButtons ? .center : .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 23, weight: .semibold, design: .rounded))
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
                 .callspireTextSelectionEnabled()
 
-            if !info.phoneNumber.isEmpty && !title.contains(info.phoneNumber) {
-                Text(info.phoneNumber)
-                    .font(.system(.callout, design: .monospaced))
+            if !state.main.amoCrmConfigured, let callerName {
+                Text(callerName)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .callspireTextSelectionEnabled()
             }
 
             HStack(spacing: 8) {
@@ -93,6 +101,12 @@ struct CallView: View {
 
             HStack(spacing: 6) {
                 TransportBadge(label: info.transportLabel, isWebRtc: info.isWebRtc)
+                if !info.connectionLabel.isEmpty {
+                    Text(info.connectionLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 if call.isRecordingIndicatorVisible {
                     Label("REC", systemImage: "record.circle.fill")
                         .font(.caption2).callspireFontWeight(.bold)
@@ -100,11 +114,6 @@ struct CallView: View {
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color.red, in: Capsule())
                 }
-            }
-            if !info.connectionLabel.isEmpty {
-                Text(info.connectionLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             if call.showLinkQuality {
                 LinkQualityRow(
@@ -114,17 +123,23 @@ struct CallView: View {
                     detail: call.linkQualityDetail
                 )
             }
-            if state.main.amoCrmConfigured, kommo?.contactName != nil || info.kommoLeadId != nil {
-                Divider().padding(.vertical, 4)
-                Text("Kommo").font(.caption).foregroundStyle(.secondary)
-                if let contactName = kommo?.contactName {
-                    Text(contactName).font(.callout).callspireFontWeight(.semibold)
-                }
-                if let deal = info.kommoLeadId {
-                    Text(kommo?.leadName ?? "Deal #\(deal)").font(.caption).foregroundStyle(.secondary)
+            let contactName = kommo?.contactName ?? callerName
+            if state.main.amoCrmConfigured, contactName != nil || info.kommoLeadId != nil {
+                Divider().padding(.vertical, 3)
+                VStack(alignment: call.showIncomingButtons ? .center : .leading, spacing: 4) {
+                    Text("Kommo").font(.caption).foregroundStyle(.secondary)
+                    if let contactName {
+                        Text(contactName)
+                            .font(.callout).callspireFontWeight(.medium)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let deal = info.kommoLeadId {
+                        Text(kommo?.leadName ?? "Deal #\(deal)").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
+        .multilineTextAlignment(call.showIncomingButtons ? .center : .leading)
     }
 
     private var controls: some View {
@@ -146,7 +161,7 @@ struct CallView: View {
     }
 
     private func callButton(_ title: String, symbol: String, color: Color, action: @escaping () -> Void) -> some View {
-        RoundIconButton(symbol: symbol, size: 52, fill: color, foreground: .white, help: title, action: action)
+        RoundIconButton(symbol: symbol, size: 48, fill: color, foreground: .white, help: title, action: action)
             .accessibilityLabel(title)
     }
 
@@ -194,11 +209,9 @@ private struct LinkQualityRow: View {
                 Text(detail)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
         }
-        .frame(maxWidth: 300)
     }
 }
 

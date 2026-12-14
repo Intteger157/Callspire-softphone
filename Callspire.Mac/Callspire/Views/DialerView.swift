@@ -15,20 +15,20 @@ struct DialerView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: compact ? 16 : 0) {
             statusArea
-                .padding(.top, 16)
+                .padding(.top, compact ? 0 : 16)
                 .padding(.horizontal, 24)
 
-            Spacer(minLength: 16)
+            if !compact { Spacer(minLength: 16) }
 
-            VStack(spacing: 22) {
+            VStack(spacing: compact ? 16 : 22) {
                 numberDisplay
                 keypad
                 callActions
             }
 
-            Spacer(minLength: 24)
+            if !compact { Spacer(minLength: 24) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { numberFocused = !compact }
@@ -110,11 +110,12 @@ struct DialerView: View {
     // MARK: - Number
 
     private var numberDisplay: some View {
-        VStack(spacing: 12) {
+        let width: CGFloat = compact ? 292 : 320
+        return VStack(spacing: 12) {
             NumberField(
                 text: Binding(get: { state.main.phoneNumber }, set: { state.setPhone($0) }),
                 focused: $numberFocused,
-                width: compact ? 260 : 320,
+                width: width,
                 onSubmit: { if canDial { state.placeCall() } }
             )
 
@@ -124,6 +125,7 @@ struct DialerView: View {
                     selected: state.main.selectedCallerId ?? state.main.callerIds.first?.number,
                     onSelect: { state.selectCallerId($0) }
                 )
+                .frame(maxWidth: width)
             }
         }
     }
@@ -183,6 +185,11 @@ private struct NumberField: View {
     @State private var hover = false
 
     private var isFocused: Bool { focused.wrappedValue }
+    private var digitSize: CGFloat {
+        let preferred: CGFloat = width < 300 ? 25 : 28
+        let fitting = (width - 100) / (CGFloat(max(text.count, 1)) * 0.62)
+        return max(16, min(preferred, fitting))
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -196,7 +203,7 @@ private struct NumberField: View {
                 }
             }
             .textFieldStyle(.plain)
-            .font(.system(size: 28, weight: .regular, design: .monospaced))
+            .font(.system(size: digitSize, weight: .regular, design: .monospaced))
             .multilineTextAlignment(.center)
             .lineLimit(1)
             .focused(focused)

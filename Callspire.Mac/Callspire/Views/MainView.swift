@@ -117,8 +117,9 @@ private struct DialerWorkspace: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let panelWidth = min(520, geometry.size.width * 0.57)
-            HStack(spacing: 0) {
+            let panelWidth = min(520, geometry.size.width * 0.55)
+            let panelHeight: CGFloat = state.call == nil ? 460 : 376
+            HStack(alignment: .center, spacing: 0) {
                 DialerView(compact: hasPanel)
                     .frame(width: hasPanel ? geometry.size.width - panelWidth : geometry.size.width)
 
@@ -130,11 +131,12 @@ private struct DialerWorkspace: View {
                             ConnectionSelectionPanel(request: request.value).id(request.id)
                         }
                     }
-                    .padding(20)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 22)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background { panelSurface }
-                    .frame(width: max(0, panelWidth - 20), height: max(0, min(460, geometry.size.height - 32)))
-                    .padding(.trailing, 20)
+                    .frame(width: max(0, panelWidth - 24), height: max(0, min(panelHeight, geometry.size.height - 32)))
+                    .padding(.trailing, 24)
                     .transition(.offset(x: 24).combined(with: .opacity))
                 }
             }
@@ -146,14 +148,11 @@ private struct DialerWorkspace: View {
     private var panelSurface: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let dark = colorScheme == .dark
-        return shape.fill(MacTheme.panelFill)
-            .overlay {
-                shape.fill(LinearGradient(
-                    colors: [.black.opacity(dark ? 0.38 : 0.13), .black.opacity(dark ? 0.13 : 0.04), .black.opacity(dark ? 0.20 : 0.06)],
-                    startPoint: .top, endPoint: .bottom
-                ))
-            }
-            .overlay { shape.strokeBorder(.black.opacity(dark ? 0.4 : 0.12), lineWidth: 1) }
+        return shape.fill(LinearGradient(
+            colors: [.black.opacity(dark ? 0.10 : 0.045), .black.opacity(dark ? 0.04 : 0.018)],
+            startPoint: .top, endPoint: .bottom
+        ))
+            .overlay { shape.strokeBorder(Color.primary.opacity(dark ? 0.075 : 0.06), lineWidth: 1) }
             .accessibilityHidden(true)
     }
 }
