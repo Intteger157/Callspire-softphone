@@ -1570,13 +1570,13 @@
                     </Border>
                 </Grid>
             
-            <!-- Контейнер для скрытого WebView2 (поверх всего контента, но невидим) -->
-            <Grid x:Name="WebRtcHostGrid"
-                  Width="1" Height="1"
-                  Opacity="0"
-                  IsHitTestVisible="False"
-                  HorizontalAlignment="Left"
-                  VerticalAlignment="Top"/>
+            <!-- The native WebView2 child stays loaded outside the client area. -->
+            <Canvas IsHitTestVisible="False">
+                <Grid x:Name="WebRtcHostGrid"
+                      Canvas.Left="-2" Canvas.Top="-2"
+                      Width="1" Height="1"
+                      Opacity="0"/>
+            </Canvas>
             </Grid>
     </Border>
 
