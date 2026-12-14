@@ -33,11 +33,13 @@ mkdir -p "$ROOT/publish/macos"
 
 if [[ -d "$MAC/Callspire.xcodeproj" ]]; then
   XCB=(xcodebuild -project "$MAC/Callspire.xcodeproj" -scheme Callspire -configuration Release
-    -destination "platform=macOS,arch=${ARCH}"
     CONFIGURATION_BUILD_DIR="$ROOT/publish/macos")
   if [[ "$CI_BUILD" -eq 1 ]]; then
     # GitHub Actions / local smoke: no Apple Developer account required.
-    XCB+=(CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO)
+    XCB+=(-destination "generic/platform=macOS" "ARCHS=$ARCH" ONLY_ACTIVE_ARCH=NO
+      CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO)
+  else
+    XCB+=(-destination "platform=macOS,arch=${ARCH}")
   fi
   "${XCB[@]}" build
 else
@@ -94,6 +96,11 @@ verify_swift_ui_bundle() {
     echo "This bundle is not Callspire.Mac (SwiftUI). Do not use Callspire.Desktop/macOS/package-app.sh."
     exit 1
   }
+  if [[ "$CI_BUILD" -eq 1 ]]; then
+    lipo "$exe" -verify_arch "$ARCH"
+    lipo "$service" -verify_arch "$ARCH"
+    echo "Verified $ARCH architecture for Callspire and Callspire.Service"
+  fi
   if [[ -f "$app/Contents/MacOS/libcoreclr.dylib" ]] || [[ -f "$app/Contents/MacOS/libAvaloniaNative.dylib" ]]; then
     echo "ERROR: Contents/MacOS contains .NET/Avalonia native libs — legacy macOS build."
     echo "Build with Callspire.Mac/Scripts/package-dmg.sh and install to /Applications."
