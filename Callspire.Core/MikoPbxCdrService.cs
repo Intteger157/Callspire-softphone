@@ -160,7 +160,8 @@ namespace Softphone
             DateTime to,
             string? dst = null,
             int limit = 50,
-            string? extensionOverride = null)
+            string? extensionOverride = null,
+            CancellationToken cancellationToken = default)
         {
             var ext = string.IsNullOrWhiteSpace(extensionOverride) ? _extension : extensionOverride.Trim();
             string url = $"{_baseUrl}/api/cdr?ext={Uri.EscapeDataString(ext)}" +
@@ -173,10 +174,10 @@ namespace Softphone
 
             try
             {
-                var resp = await _http.GetAsync(url).ConfigureAwait(false);
+                using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
                 resp.EnsureSuccessStatusCode();
 
-                string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                string json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var envelope = JsonConvert.DeserializeObject<JObject>(json);
                 var data = envelope?["data"];
 
@@ -184,6 +185,10 @@ namespace Softphone
                     return new List<CdrRecord>();
 
                 return data.ToObject<List<CdrRecord>>() ?? new List<CdrRecord>();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -281,6 +286,16 @@ namespace Softphone
                 AppLog.Log($"[PBX Gateway] DownloadRecordingAsync error: {ex}");
                 return null;
             }
+        }
+
+        public async Task<HttpResponseMessage> OpenRecordingStreamAsync(
+            string linkedId, System.Net.Http.Headers.RangeHeaderValue? range, CancellationToken cancellationToken)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"{_baseUrl}/api/recording?linkedid={Uri.EscapeDataString(linkedId)}");
+            request.Headers.Range = range;
+            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         /// <summary>

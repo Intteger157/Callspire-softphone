@@ -4,7 +4,10 @@ using System.Threading.Tasks;
 
 namespace Softphone
 {
-    public readonly record struct KommoCallContext(string? ContactName, long? LeadId, string? LeadName);
+    public readonly record struct KommoCallContext(string? ContactName, long? LeadId, string? LeadName)
+    {
+        public long? ContactId { get; init; }
+    }
 
     /// <summary>
     /// Resolves a Kommo contact name for call details.
@@ -39,16 +42,16 @@ namespace Softphone
                 if (browserLeadId is long leadId)
                 {
                     var name = await client.GetCallLeadNameAsync(leadId).ConfigureAwait(false);
-                    return new KommoCallContext(contactName, leadId, name);
+                    return new KommoCallContext(contactName, leadId, name) { ContactId = contactId };
                 }
 
                 if (resolveAutomaticLead && contactId is long id)
                 {
                     var lead = await client.FindCallLeadAsync(id, phone).ConfigureAwait(false);
-                    return new KommoCallContext(contactName, lead?.Id, lead?.Name);
+                    return new KommoCallContext(contactName, lead?.Id, lead?.Name) { ContactId = contactId };
                 }
 
-                return new KommoCallContext(contactName, null, null);
+                return new KommoCallContext(contactName, null, null) { ContactId = contactId };
             }).ConfigureAwait(false);
 
             return result ?? new KommoCallContext(null, browserLeadId, null);

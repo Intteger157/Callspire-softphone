@@ -58,6 +58,8 @@ namespace Softphone
         private CallEndedBy _endedBy = CallEndedBy.Unknown; // Кто завершил звонок
         private DateTime _callWindowStartTime; // Время создания окна звонка для фильтрации логов
         private List<string> _technicalDetails = new List<string>(); // Технические детали из логов
+        private CallLinkQuality? _historyLinkQuality;
+        private string? _historyAudioCodec;
         private const double DefaultWidth = 380;
         private const double ExpandedWidth = 800; // Ширина с открытым нумпадом
         private const double DefaultHeight = 750;
@@ -687,6 +689,10 @@ namespace Softphone
                 return;
             }
             if (!CanTouchCallUi() || LinkQualityPanel.Visibility != Visibility.Visible) return;
+            if (quality.RttMs.HasValue || quality.JitterMs.HasValue || quality.LossPercent.HasValue)
+                _historyLinkQuality = quality;
+            if (quality.AudioCodec != null)
+                _historyAudioCodec = quality.AudioCodec;
             ApplyLinkQuality(quality);
         }
 
@@ -2218,6 +2224,13 @@ namespace Softphone
                     MainWindow.Log($"{logPrefix} SendCallDetails: Call ended (EndedBy={_endedBy}), refreshing history/recording path (AmoCRM job already queued, sessionId={_callContext.WebRtcSessionId ?? _callContext.SipCallId ?? "none"})");
                 }
 
+                var historyDetails = new List<string>(_technicalDetails);
+                if (_historyLinkQuality is { } quality)
+                    historyDetails.Add($"Call media quality: {quality.Label} | {quality.Detail}");
+                string? codec = _useWebRtc ? _historyAudioCodec : _isIncomingCall ? null : _sipService?.LastCallAudioCodec;
+                if (codec != null)
+                    historyDetails.Add($"Call audio codec: {codec}");
+
                 OnCallDetailsChanged?.Invoke(
                     _phoneNumber,
                     callTime,
@@ -2226,7 +2239,7 @@ namespace Softphone
                     _answerTime,
                     finalWasAnswered,
                     _endedBy,
-                    _technicalDetails.Count > 0 ? _technicalDetails : null,
+                    historyDetails.Count > 0 ? historyDetails : null,
                     duration,
                     recordingFilePath,
                     _callContext.Transport,

@@ -358,6 +358,7 @@ namespace Softphone
 
             // Close any non-modal child windows (Settings, Logs, etc.) so they can't outlive MainWindow.
             _isShuttingDown = true;
+            CloseHistoryCallDetails(restoreFocus: false);
             try { CloseChildWindowsBestEffort(); } catch { }
         }
 
@@ -1925,13 +1926,6 @@ namespace Softphone
             WindowWorkAreaHelper.CenterOverHost(child, this);
         }
 
-        private void ShowCallDetailsWindow(CallHistoryItem callItem)
-        {
-            var detailsWindow = new CallDetailsWindow(callItem);
-            CenterNonOwnedWindowOverThis(detailsWindow);
-            WindowForegroundHelper.ShowAboveAll(detailsWindow, this);
-        }
-
         private async System.Threading.Tasks.Task TryConnectFromSettings()
         {
             try
@@ -2150,7 +2144,10 @@ namespace Softphone
             if (view != DialerView)
                 CancelBrowserCall();
             if (view != HistoryView)
+            {
                 CloseHistoryClearOverlay(restoreFocus: false);
+                CloseHistoryCallDetails(restoreFocus: false);
+            }
             DialerWorkspace.Visibility = view == DialerView ? Visibility.Visible : Visibility.Collapsed;
             HistoryView.Visibility = view == HistoryView ? Visibility.Visible : Visibility.Collapsed;
             StatisticsView.Visibility = view == StatisticsView ? Visibility.Visible : Visibility.Collapsed;
@@ -2676,11 +2673,21 @@ namespace Softphone
 
         private void HistoryItem_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 &&
-                sender is Border { Tag: CallHistoryItem callItem })
+            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1 &&
+                sender is Border { Tag: CallHistoryItem callItem } row)
             {
                 e.Handled = true;
-                ShowCallDetailsWindow(callItem);
+                OpenHistoryCallDetails(callItem, row);
+            }
+        }
+
+        private void HistoryItem_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key is Key.Enter or Key.Space && ReferenceEquals(e.OriginalSource, sender) &&
+                sender is Border { Tag: CallHistoryItem callItem } row)
+            {
+                e.Handled = true;
+                OpenHistoryCallDetails(callItem, row);
             }
         }
 
@@ -6869,7 +6876,7 @@ namespace Softphone
 
         /// <summary>
         /// After a call (gateway recording mode + manual lead selection): show open leads,
-        /// same flow as Upload call result in CallDetailsWindow.
+        /// same flow as sending a call from the Call Details panel.
         /// </summary>
         private async Task<GatewayKommoLeadSelectionResult> PromptGatewayKommoLeadSelectionAsync(string phoneNumber)
         {
@@ -7566,7 +7573,7 @@ namespace Softphone
 
                                         if (mbResult == MessageBoxResult.OK && call != null)
                                         {
-                                            ShowCallDetailsWindow(call);
+                                            OpenHistoryCallDetails(call);
                                         }
                                     });
                                 }
@@ -7871,6 +7878,17 @@ namespace Softphone
         public Task<(string? path, int? cdrDurationSec)> DownloadPbxRecordingForCallAsync(CallHistoryItem call) =>
             TryDownloadPbxRecordingForCallAsync(call);
 
+        internal async Task<(MikoPbxCdrService? Gateway, string? LinkedId)> FindPbxRecordingForPlaybackAsync(
+            CallHistoryItem call, CancellationToken cancellationToken)
+        {
+            var gateway = _mikoPbxCdrService;
+            if (gateway == null || GetPbxCdrExtensionForCall(call) is not { Length: > 0 } ext)
+                return (null, null);
+            var record = await FindPbxRecordingAsync(gateway, call, ext, forPlayback: true, cancellationToken)
+                .ConfigureAwait(false);
+            return (gateway, record?.LinkedId);
+        }
+
         /// <summary>PBX Gateway CDR extension: line-2 SIP username for Connection2, main MikoPBX ext otherwise.</summary>
         public string? GetPbxCdrExtensionForCall(CallHistoryItem? call)
         {
@@ -7885,7 +7903,7 @@ namespace Softphone
 
         private async Task<(string? path, int? cdrDurationSec)> TryDownloadPbxRecordingForCallAsync(CallHistoryItem call)
         {
-            if (_mikoPbxCdrService == null)
+            if (_mikoPbxCdrService is not { } gateway)
                 return (null, null);
 
             var ext = GetPbxCdrExtensionForCall(call);
@@ -7903,7 +7921,7 @@ namespace Softphone
                         await Task.Delay(TimeSpan.FromSeconds(delay)).ConfigureAwait(false);
                     }
 
-                    var (downloaded, cdrDuration) = await TryDownloadPbxRecordingOnceAsync(call, ext).ConfigureAwait(false);
+                    var (downloaded, cdrDuration) = await TryDownloadPbxRecordingOnceAsync(gateway, call, ext).ConfigureAwait(false);
                     if (!string.IsNullOrEmpty(downloaded))
                         return (downloaded, cdrDuration);
                 }
@@ -7920,28 +7938,55 @@ namespace Softphone
             }
         }
 
-        private async Task<(string? path, int? cdrDurationSec)> TryDownloadPbxRecordingOnceAsync(CallHistoryItem call, string ext)
+        private async Task<(string? path, int? cdrDurationSec)> TryDownloadPbxRecordingOnceAsync(
+            MikoPbxCdrService gateway, CallHistoryItem call, string ext)
         {
-            var records = await _mikoPbxCdrService!.GetCdrAsync(
-                call.CallTime.AddHours(-2),
-                call.CallTime.AddHours(2),
-                dst: call.PhoneNumber,
-                limit: 50,
-                extensionOverride: ext).ConfigureAwait(false);
+            var best = await FindPbxRecordingAsync(gateway, call, ext, forPlayback: false, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (best == null)
+                return (null, null);
 
-            const double maxStartDiffSeconds = 120;
+            Log($"[MainWindow] PBX CDR matched linkedId={best.LinkedId}, start={best.Start}, duration={best.Duration}s");
+            string destFolder = Path.Combine(AppDataHelper.GetRecordingsDirectory(), "PBX");
+            string? downloaded = await gateway.DownloadRecordingAsync(best.LinkedId, destFolder).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(downloaded) || !File.Exists(downloaded) || new FileInfo(downloaded).Length == 0)
+                return (null, null);
+
+            Log($"[MainWindow] PBX recording downloaded for {call.PhoneNumber} (ext={ext}): {downloaded}");
+            return (downloaded, best.Duration > 0 ? best.Duration : null);
+        }
+
+        private static async Task<CdrRecord?> FindPbxRecordingAsync(
+            MikoPbxCdrService gateway, CallHistoryItem call, string ext, bool forPlayback, CancellationToken cancellationToken)
+        {
+            double maxStartDiffSeconds = forPlayback ? 15 : 120;
+            bool incomingPlayback = forPlayback && call.IsIncoming;
+            var lookupRadius = forPlayback ? TimeSpan.FromMinutes(2) : TimeSpan.FromHours(2);
+            var records = await gateway.GetCdrAsync(
+                call.CallTime - lookupRadius,
+                call.CallTime + lookupRadius,
+                dst: incomingPlayback ? null : call.PhoneNumber,
+                limit: 50,
+                extensionOverride: ext,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
             bool wasAnswered = call.WasAnswered || call.AnswerTime.HasValue;
+            string remote = PhoneNumberHelper.NormalizeDigitsForSearch(call.PhoneNumber);
             int? callDurationSec = call.Duration.HasValue && call.Duration.Value.TotalSeconds > 0
                 ? (int)Math.Round(call.Duration.Value.TotalSeconds)
                 : null;
 
             CdrRecord? best = null;
             double bestDiff = double.MaxValue;
+            bool ambiguous = false;
             foreach (var r in records)
             {
-                if (string.IsNullOrEmpty(r.Recording) || string.IsNullOrEmpty(r.LinkedId))
+                if (string.IsNullOrEmpty(r.LinkedId) || (!forPlayback && string.IsNullOrEmpty(r.Recording)))
                     continue;
                 if (!DateTime.TryParse(r.Start, out var recTime))
+                    continue;
+                if (forPlayback && (remote.Length == 0 ||
+                    PhoneNumberHelper.NormalizeDigitsForSearch(call.IsIncoming ? r.SrcNum : r.DstNum) != remote))
                     continue;
 
                 double diff = Math.Abs((recTime - call.CallTime).TotalSeconds);
@@ -7963,25 +8008,21 @@ namespace Softphone
 
                 if (diff < bestDiff)
                 {
+                    ambiguous = best != null && best.LinkedId != r.LinkedId && bestDiff - diff < 1;
                     bestDiff = diff;
-                    best = r;
+                    if (best?.LinkedId != r.LinkedId || !string.IsNullOrEmpty(r.Recording) || string.IsNullOrEmpty(best.Recording))
+                        best = r;
+                }
+                else if (best != null && diff - bestDiff < 1)
+                {
+                    if (best.LinkedId != r.LinkedId)
+                        ambiguous = true;
+                    else if (string.IsNullOrEmpty(best.Recording) && !string.IsNullOrEmpty(r.Recording))
+                        best = r;
                 }
             }
 
-            if (best == null)
-                return (null, null);
-
-            Log($"[MainWindow] PBX CDR matched linkedId={best.LinkedId}, start={best.Start}, duration={best.Duration}s, diff={bestDiff:F0}s");
-
-            string destFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Callspire", "Recordings", "PBX");
-            string? downloaded = await _mikoPbxCdrService.DownloadRecordingAsync(best.LinkedId, destFolder).ConfigureAwait(false);
-            if (string.IsNullOrEmpty(downloaded) || !File.Exists(downloaded) || new FileInfo(downloaded).Length == 0)
-                return (null, null);
-
-            Log($"[MainWindow] PBX recording downloaded for {call.PhoneNumber} (ext={ext}): {downloaded}");
-            return (downloaded, best.Duration > 0 ? best.Duration : null);
+            return (forPlayback && ambiguous) || string.IsNullOrEmpty(best?.Recording) ? null : best;
         }
 
         private static bool HasLocalRecordingForCall(CallHistoryItem call)

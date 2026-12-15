@@ -251,6 +251,9 @@ namespace Softphone
             return FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
         }
 
+        public CallHistoryItem? GetExactCall(string phoneNumber, DateTime callTime) =>
+            _history.FirstOrDefault(call => call.PhoneNumber == phoneNumber && call.CallTime == callTime);
+
         /// <summary>
         /// Resolves the history row for an AmoCRM upload job. Prefers session id when available,
         /// otherwise the closest CallTime within <paramref name="maxDiffSeconds"/>.

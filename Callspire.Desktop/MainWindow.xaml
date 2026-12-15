@@ -663,8 +663,13 @@
                     </Grid>
 
                     <!-- History View -->
-                    <Grid Name="HistoryView" Visibility="Collapsed" Margin="24,22,24,24"
-                          PreviewKeyDown="HistoryView_PreviewKeyDown">
+                    <Grid Name="HistoryView" Visibility="Collapsed"
+                          SizeChanged="HistoryView_SizeChanged" PreviewKeyDown="HistoryView_PreviewKeyDown">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition x:Name="HistoryDetailsColumn" Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="HistoryListPane" Margin="24,22,24,24">
                         <Grid.Resources>
                             <Style x:Key="HistoryActionButton" TargetType="Button">
                                 <Setter Property="Background" Value="{DynamicResource BackgroundLightBrush}"/>
@@ -910,6 +915,7 @@
                                             <DataTemplate>
                                                 <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
                                                         Tag="{Binding CallItem}" MouseDown="HistoryItem_MouseDown"
+                                                        KeyDown="HistoryItem_KeyDown" Focusable="True" Cursor="Hand"
                                                         SnapsToDevicePixels="True">
                                                     <Border.Style>
                                                         <Style TargetType="Border">
@@ -918,6 +924,12 @@
                                                                 <Trigger Property="IsMouseOver" Value="True">
                                                                     <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
                                                                 </Trigger>
+                                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                    <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                                </Trigger>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                                                </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </Border.Style>
@@ -931,6 +943,19 @@
                                                             <ColumnDefinition Width="{Binding Columns.ResultWidth}" MinWidth="105" MaxWidth="204"/>
                                                             <ColumnDefinition Width="58"/>
                                                         </Grid.ColumnDefinitions>
+                                                        <Border Width="3" HorizontalAlignment="Left" Margin="-14,0,0,0"
+                                                                Background="{DynamicResource AccentBlueBrush}" IsHitTestVisible="False">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                        </Border>
                                                         <Border Width="32" Height="32" CornerRadius="8"
                                                                 Background="{DynamicResource BackgroundLightBrush}"
                                                                 HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -955,7 +980,7 @@
                                                                        FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                                         </StackPanel>
                                                         <TextBlock Grid.Column="3" Text="{Binding CallTimeText}" FontSize="12"
-                                                                   Margin="0,0,8,0" TextWrapping="Wrap"
+                                                                   ToolTip="{Binding ExactCallTimeText}" Margin="0,0,8,0" TextWrapping="Wrap"
                                                                    Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                                         <TextBlock Grid.Column="4" Text="{Binding DurationText}" FontSize="12"
                                                                    VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -1004,6 +1029,9 @@
                                    Visibility="Collapsed"/>
                     </Grid>
 
+                        <ContentControl x:Name="HistoryDetailsHost" Grid.Column="1" Visibility="Collapsed"
+                                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                    </Grid>
                     <!-- Statistics View -->
                     <Grid Name="StatisticsView" Visibility="Collapsed" Margin="24">
                         <Grid.RowDefinitions>

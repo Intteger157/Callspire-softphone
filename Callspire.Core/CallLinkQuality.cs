@@ -25,11 +25,13 @@ namespace Softphone
         public double? LossPercent { get; }
         public double? JitterMs { get; }
         public double? RttMs { get; }
+        public string? AudioCodec { get; }
 
         /// <summary>0 when still measuring, otherwise 1–4.</summary>
         public int Bars => Level == CallLinkQualityLevel.Unknown ? 0 : (int)Level;
 
-        private CallLinkQuality(CallLinkQualityLevel level, string label, string detail, double? lossPercent, double? jitterMs, double? rttMs)
+        private CallLinkQuality(CallLinkQualityLevel level, string label, string detail,
+            double? lossPercent, double? jitterMs, double? rttMs, string? audioCodec = null)
         {
             Level = level;
             Label = label;
@@ -37,6 +39,7 @@ namespace Softphone
             LossPercent = lossPercent;
             JitterMs = jitterMs;
             RttMs = rttMs;
+            AudioCodec = audioCodec;
         }
 
         public static CallLinkQuality Measuring() =>
@@ -49,7 +52,7 @@ namespace Softphone
         /// Worst of the metrics that are present wins.
         /// Loss %: &lt;1 excellent, &lt;3 good, &lt;8 fair. Jitter ms: &lt;20 / &lt;50 / &lt;100. RTT ms: &lt;150 / &lt;300 / &lt;500.
         /// </summary>
-        public static CallLinkQuality Evaluate(double? lossPercent, double? jitterMs, double? rttMs)
+        public static CallLinkQuality Evaluate(double? lossPercent, double? jitterMs, double? rttMs, string? audioCodec = null)
         {
             lossPercent = Sanitize(lossPercent, 100);
             jitterMs = Sanitize(jitterMs, 2000);
@@ -82,7 +85,7 @@ namespace Softphone
                 _ => "Measuring",
             };
 
-            return new CallLinkQuality(level, label, FormatMetrics(rttMs, jitterMs, lossPercent), lossPercent, jitterMs, rttMs);
+            return new CallLinkQuality(level, label, FormatMetrics(rttMs, jitterMs, lossPercent), lossPercent, jitterMs, rttMs, audioCodec);
         }
 
         public string ToLogLine(string source) =>

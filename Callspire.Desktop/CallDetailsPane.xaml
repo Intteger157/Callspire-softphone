@@ -1,0 +1,398 @@
+<UserControl x:Class="Softphone.CallDetailsPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+             UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <UserControl.Resources>
+        <Style x:Key="DetailButton" TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+            <Setter Property="Background" Value="{DynamicResource BackgroundLightBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="7"
+                                BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.84"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.48"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DetailIconButton" TargetType="Button" BasedOn="{StaticResource DetailButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="MinWidth" Value="28"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+        <Style x:Key="DetailPlayButton" TargetType="Button" BasedOn="{StaticResource DetailButton}">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBlueBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="Surface">
+                            <Ellipse x:Name="Circle" Fill="{TemplateBinding Background}" StrokeThickness="1"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Circle" Property="Opacity" Value="0.84"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource AccentTextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.48"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DetailLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="DetailHeading" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="TimelineMarker" TargetType="Border">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource BackgroundMediumBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+        </Style>
+        <Style x:Key="TimelineConnectedMarker" TargetType="Border" BasedOn="{StaticResource TimelineMarker}">
+            <Setter Property="BorderBrush" Value="{DynamicResource CallStatusGreenBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource CallStatusGreenBrush}"/>
+        </Style>
+        <Style x:Key="TimelineSegment" TargetType="Border">
+            <Setter Property="Height" Value="2"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Background" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Opacity" Value="0.19"/>
+        </Style>
+        <Style x:Key="TimelineTalkSegment" TargetType="Border" BasedOn="{StaticResource TimelineSegment}">
+            <Setter Property="Background" Value="{DynamicResource CallStatusGreenBrush}"/>
+            <Setter Property="Opacity" Value="0.62"/>
+        </Style>
+        <Style x:Key="RecordingSeekButton" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RecordingSeekBar" TargetType="Slider">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent">
+                            <Border x:Name="FocusFrame" BorderThickness="1" BorderBrush="Transparent" CornerRadius="5"
+                                    IsHitTestVisible="False"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource RecordingSeekButton}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="10">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource RecordingSeekButton}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusFrame" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="DiagnosticFieldTemplate">
+            <Grid Margin="0,3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="DiagnosticLabels"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" Margin="0,0,16,0" Style="{StaticResource DetailLabel}"/>
+                <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold"
+                           TextWrapping="Wrap" TextAlignment="Right" Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </Grid>
+        </DataTemplate>
+        <Style x:Key="CallDiagnosticsExpander" TargetType="Expander">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                          AutomationProperties.Name="Diagnostics">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="HeaderSurface" Background="Transparent" CornerRadius="6" Padding="4,6">
+                                            <DockPanel>
+                                                <ic:SymbolIcon x:Name="Chevron" DockPanel.Dock="Right" Symbol="ChevronDown"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" Width="16" Height="16"/>
+                                                <TextBlock Text="Diagnostics" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            </DockPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Chevron" Property="Symbol" Value="ChevronUp"/>
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="HeaderSurface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="HeaderSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Details" ContentSource="Content" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Details" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <Border x:Name="DetailsFrame" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource BorderBrush}"
+            Background="{DynamicResource BackgroundMediumBrush}">
+        <Grid x:Name="DetailsLayout" MaxWidth="580" Margin="24,22,24,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <DockPanel LastChildFill="True" Margin="0,0,0,12">
+                <Button x:Name="BackButton" DockPanel.Dock="Left" Visibility="Collapsed" Content="‹  Call history"
+                        Style="{StaticResource DetailIconButton}" Margin="0,0,12,0" Click="Dismiss_Click"/>
+                <Button x:Name="DismissButton" DockPanel.Dock="Right" Style="{StaticResource DetailIconButton}"
+                        AutomationProperties.Name="Close call details" ToolTip="Close call details (Esc)" Click="Dismiss_Click">
+                    <ic:SymbolIcon Symbol="Dismiss" Width="16" Height="16"/>
+                </Button>
+                <TextBlock Text="Call Details" VerticalAlignment="Center" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </DockPanel>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="CopyNumberInline" DockPanel.Dock="Right" Style="{StaticResource DetailIconButton}"
+                                AutomationProperties.Name="Copy number" ToolTip="Copy number" Click="CopyPhoneNumberButton_Click">
+                            <ic:SymbolIcon Symbol="Copy" Width="16" Height="16"/>
+                        </Button>
+                        <TextBlock x:Name="ContactHeading" TextWrapping="Wrap" FontSize="27" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </DockPanel>
+                    <StackPanel x:Name="PhoneNumberLine" Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock x:Name="PhoneNumberTextBlock" Style="{StaticResource DetailLabel}" FontSize="14" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource DetailIconButton}" AutomationProperties.Name="Copy number"
+                                ToolTip="Copy number" Margin="5,0,0,0" Click="CopyPhoneNumberButton_Click">
+                            <ic:SymbolIcon Symbol="Copy" Width="16" Height="16"/>
+                        </Button>
+                    </StackPanel>
+                    <WrapPanel Margin="0,7,0,14">
+                        <Border Background="{DynamicResource BackgroundLightBrush}" CornerRadius="5" Padding="6,3" Margin="0,0,9,4">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="StatusMarker" Width="6" Height="6" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="StatusTextBlock" FontWeight="SemiBold" FontSize="12"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="DirectionTextBlock" Style="{StaticResource DetailLabel}" Margin="0,3,9,3"/>
+                        <TextBlock x:Name="CallTimeTextBlock" Style="{StaticResource DetailLabel}" Margin="0,3,0,3"/>
+                    </WrapPanel>
+                    <WrapPanel Margin="0,0,0,17">
+                        <Button x:Name="CallBackButton" Style="{StaticResource DetailButton}" Padding="11,5"
+                                Background="{DynamicResource AccentBlueBrush}" Foreground="White"
+                                Click="CallBack_Click" AutomationProperties.Name="Call back" ToolTip="Choose an outbound number or line">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Call" Foreground="White" Width="15" Height="15" Margin="0,0,7,0"/>
+                                <TextBlock Text="Call back" Foreground="White"/>
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="OutboundCallerIdTextBlock" Style="{StaticResource DetailLabel}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"
+                                   ToolTip="Outbound phone number used on this call"/>
+                    </WrapPanel>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,15,0,16">
+                        <StackPanel>
+                            <DockPanel LastChildFill="True">
+                                <TextBlock x:Name="DurationTextBlock" DockPanel.Dock="Right" Style="{StaticResource DetailLabel}" Margin="8,2,0,0"/>
+                                <TextBlock Text="Call timeline" Style="{StaticResource DetailHeading}"/>
+                            </DockPanel>
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource TimelineSegment}"/>
+                                <Border Grid.Column="3" Grid.ColumnSpan="2" Style="{StaticResource TimelineSegment}"/>
+                                <Border x:Name="TalkTimeSegment" Grid.Column="5" Grid.ColumnSpan="2" Style="{StaticResource TimelineSegment}"/>
+                                <Border Grid.ColumnSpan="2" Style="{StaticResource TimelineMarker}"/>
+                                <Border x:Name="RingingMarker" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource TimelineMarker}"/>
+                                <Border x:Name="AnsweredMarker" Grid.Column="4" Grid.ColumnSpan="2" Style="{StaticResource TimelineMarker}"/>
+                                <Border x:Name="EndedMarker" Grid.Column="6" Grid.ColumnSpan="2" Style="{StaticResource TimelineMarker}"/>
+                                <StackPanel Grid.ColumnSpan="2" Margin="3,14,3,0" HorizontalAlignment="Center">
+                                    <TextBlock Text="Started" TextAlignment="Center"/>
+                                    <TextBlock x:Name="StartedAt" Style="{StaticResource DetailLabel}" TextAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Grid.ColumnSpan="2" Margin="3,14,3,0" HorizontalAlignment="Center">
+                                    <TextBlock Text="Ringing" TextAlignment="Center"/>
+                                    <TextBlock x:Name="RingingAt" Style="{StaticResource DetailLabel}" TextAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" Grid.ColumnSpan="2" Margin="3,14,3,0" HorizontalAlignment="Center">
+                                    <TextBlock Text="Answered" TextAlignment="Center"/>
+                                    <TextBlock x:Name="AnsweredAt" Style="{StaticResource DetailLabel}" TextAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="6" Grid.ColumnSpan="2" Margin="3,14,3,0" HorizontalAlignment="Center">
+                                    <TextBlock Text="Ended" TextAlignment="Center"/>
+                                    <TextBlock x:Name="EndedAt" Style="{StaticResource DetailLabel}" TextAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,15,0,14">
+                        <StackPanel>
+                            <DockPanel LastChildFill="True">
+                                <TextBlock x:Name="RecordingSource" DockPanel.Dock="Right" Margin="8,2,0,0" Style="{StaticResource DetailLabel}"/>
+                                <TextBlock x:Name="RecordingHeading" Text="Recording" Style="{StaticResource DetailHeading}"/>
+                            </DockPanel>
+                            <Border Margin="0,10,0,0" CornerRadius="9" BorderThickness="1"
+                                    BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource BackgroundLightBrush}">
+                                <StackPanel>
+                                    <Grid Margin="11">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Button x:Name="PlayRecordingButton" Style="{StaticResource DetailPlayButton}" ToolTip="Play recording"
+                                                AutomationProperties.Name="Play recording" Click="PlayRecording_Click">
+                                            <ic:SymbolIcon x:Name="PlayIcon" Symbol="Play" IconVariant="Filled" Width="16" Height="16"/>
+                                        </Button>
+                                        <StackPanel Grid.Column="1" Margin="8,0" VerticalAlignment="Center">
+                                            <Grid Height="28">
+                                                <Grid x:Name="WaveformTrack" Margin="5,0" IsHitTestVisible="False"
+                                                      ClipToBounds="True" SizeChanged="WaveformTrack_SizeChanged">
+                                                    <Path x:Name="WaveformBars" Fill="{DynamicResource TextSecondaryBrush}" Opacity="0.82"/>
+                                                    <Path Data="{Binding Data, ElementName=WaveformBars}" Fill="{DynamicResource AccentTextBrush}">
+                                                        <Path.Clip>
+                                                            <RectangleGeometry x:Name="PlayedWaveformClip"/>
+                                                        </Path.Clip>
+                                                    </Path>
+                                                </Grid>
+                                                <Slider x:Name="PlaybackPosition" Minimum="0" Maximum="1" IsEnabled="False"
+                                                        Style="{StaticResource RecordingSeekBar}" IsMoveToPointEnabled="True"
+                                                        SmallChange="1" LargeChange="5" ToolTip="Seek in recording"
+                                                        AutomationProperties.Name="Recording playback position"
+                                                        ValueChanged="PlaybackPosition_ValueChanged"/>
+                                            </Grid>
+                                            <DockPanel LastChildFill="False" Margin="5,1,5,0">
+                                                <TextBlock x:Name="PlaybackTime" DockPanel.Dock="Left" Text="0:00" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock x:Name="RecordingDuration" DockPanel.Dock="Right" Text="—" Style="{StaticResource DetailLabel}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <Button x:Name="PlaybackSpeed" Grid.Column="2" Style="{StaticResource DetailButton}"
+                                                Content="1×" Padding="8,4" IsEnabled="False" Click="PlaybackSpeed_Click"
+                                                AutomationProperties.Name="Playback speed" ToolTip="Change playback speed"/>
+                                    </Grid>
+                                    <TextBlock x:Name="RecordingMessage" Margin="12,0,12,10" TextWrapping="Wrap" Style="{StaticResource DetailLabel}"/>
+                                    <Border x:Name="CrmSection" Visibility="Collapsed" BorderThickness="0,1,0,0"
+                                            BorderBrush="{DynamicResource BorderBrush}" Padding="11,10">
+                                        <StackPanel>
+                                            <DockPanel LastChildFill="True">
+                                                <TextBlock x:Name="AmoCrmUploadStatusTextBlock" DockPanel.Dock="Right"
+                                                           FontSize="12" FontWeight="SemiBold" Margin="8,0,0,3"/>
+                                                <TextBlock Text="amoCRM" Style="{StaticResource DetailLabel}"/>
+                                            </DockPanel>
+                                            <DockPanel LastChildFill="True">
+                                                <Button x:Name="OpenAmoCrmLeadButton" Visibility="Collapsed" Content="Open in amoCRM"
+                                                        DockPanel.Dock="Right" Style="{StaticResource DetailButton}" Margin="8,4,0,0" Click="OpenAmoCrmLeadButton_Click"/>
+                                                <Button x:Name="OpenAmoCrmContactButton" Visibility="Collapsed" Content="Open contact"
+                                                        DockPanel.Dock="Right" Style="{StaticResource DetailButton}" Margin="8,4,0,0" Click="OpenAmoCrmContactButton_Click"/>
+                                                <TextBlock x:Name="AmoCrmLeadTextBlock" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                           TextWrapping="Wrap" Margin="0,3,0,2"/>
+                                            </DockPanel>
+                                            <TextBlock x:Name="CrmUploadExplanation" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"/>
+                                            <Button x:Name="UploadCallResultButton" Visibility="Collapsed" Content="Retry upload"
+                                                    HorizontalAlignment="Left" Style="{StaticResource DetailButton}" Margin="0,5,0,0" Click="UploadCallResultButton_Click"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,11,0,0">
+                        <Expander x:Name="DiagnosticsSection" Header="Diagnostics" Expanded="Diagnostics_Expanded"
+                                  Style="{StaticResource CallDiagnosticsExpander}"
+                                  Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold">
+                            <StackPanel Margin="0,7,0,9">
+                                <Border Background="{DynamicResource BackgroundLightBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                        BorderThickness="1" CornerRadius="9" Padding="11,8">
+                                    <StackPanel Grid.IsSharedSizeScope="True">
+                                        <ItemsControl x:Name="DiagnosticCallRows" ItemTemplate="{StaticResource DiagnosticFieldTemplate}"/>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,7,0,0" Padding="0,9,0,1">
+                                            <StackPanel>
+                                                <TextBlock Text="PBX media" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,3"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <ItemsControl x:Name="DiagnosticMediaRows" ItemTemplate="{StaticResource DiagnosticFieldTemplate}"/>
+                                                <TextBlock x:Name="DiagnosticMediaNote" Style="{StaticResource DetailLabel}"
+                                                           TextWrapping="Wrap" FontWeight="Normal" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                                <Button HorizontalAlignment="Left" Margin="0,8,0,0" Style="{StaticResource DetailButton}" Content="Copy diagnostics"
+                                        ToolTip="Copy a summary without numbers, names, credentials, or raw logs"
+                                        Click="CopyDiagnostics_Click"/>
+                            </StackPanel>
+                        </Expander>
+                    </Border>
+                    <MediaElement x:Name="RecordingMedia" Width="0" Height="0" LoadedBehavior="Manual" UnloadedBehavior="Close"
+                                  MediaOpened="RecordingMedia_Opened" MediaEnded="RecordingMedia_Ended" MediaFailed="RecordingMedia_Failed"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</UserControl>

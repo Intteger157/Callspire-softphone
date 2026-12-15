@@ -1,6 +1,7 @@
 #if WINDOWS
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,6 +32,8 @@ namespace Softphone
         {
             private string? _contactName;
             private string? _dealName = call.AmoCrmLeadId is > 0 ? $"Deal #{call.AmoCrmLeadId.Value}" : null;
+            private bool _isSelected;
+            private bool _useShortDate;
 
             public CallHistoryItem CallItem { get; } = call;
             public HistoryColumns Columns { get; } = columns;
@@ -41,13 +44,23 @@ namespace Softphone
             public string TransportLabel => CallItem.Transport == CallTransport.WebRtc ? "WebRTC" : "SIP";
             public string Status => CallStatusPresentation.FormatSummary(CallItem);
             public Brush StatusColor => CallStatusPresentation.GetForegroundBrush(CallItem);
-            public string CallTimeText => CallItem.CallTime.ToString("yyyy-MM-dd HH:mm:ss");
+            public string ExactCallTimeText => CallItem.CallTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            public string CallTimeText => _useShortDate ? CallItem.CallTime.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture) : ExactCallTimeText;
             public string DurationText => CallItem.Duration is TimeSpan duration ? duration.ToString(@"mm\:ss") : "-";
             public string CallDirectionIcon => CallItem.IsIncoming ? "CallInbound" : "CallOutbound";
             public string CallDirection => CallItem.IsIncoming ? "Incoming call" : "Outgoing call";
             public Brush CallDirectionColor => CallItem.IsIncoming ? Brushes.DodgerBlue : Brushes.MediumSeaGreen;
             public string? ContactName { get => _contactName; set => Set(ref _contactName, value); }
             public string? DealName { get => _dealName; set => Set(ref _dealName, value); }
+            public bool IsSelected { get => _isSelected; set => Set(ref _isSelected, value); }
+            public bool UseShortDate
+            {
+                set
+                {
+                    if (Set(ref _useShortDate, value))
+                        OnPropertyChanged(nameof(CallTimeText));
+                }
+            }
             internal bool LookupStarted { get; set; }
         }
 
@@ -59,6 +72,77 @@ namespace Softphone
         private readonly HashSet<HistoryRow> _visibleHistoryCrmRows = new();
         private bool _historyCrmRefreshQueued;
         private bool _historySearchOpen;
+        private CallDetailsPane? _historyDetails;
+        private Border? _historyDetailsRow;
+
+        private void OpenHistoryCallDetails(CallHistoryItem call, Border? row = null)
+        {
+            if (HistoryView.Visibility != Visibility.Visible)
+            {
+                ShowView(HistoryView);
+                LoadCallHistory();
+            }
+
+            CloseHistoryCallMenu();
+            if (_historyDetails?.Matches(call) != true)
+            {
+                _historyDetails?.Dispose();
+                _historyDetails = new CallDetailsPane(this, call, IsAmoCrmIntegrationEnabled());
+                _historyDetails.DismissRequested += CloseHistoryCallDetails;
+                HistoryDetailsHost.Content = _historyDetails;
+            }
+
+            _historyDetailsRow = row;
+            HistoryDetailsHost.Visibility = Visibility.Visible;
+            UpdateHistoryDetailsLayout();
+            UpdateHistorySelection();
+            _historyDetails.FocusHeading();
+        }
+
+        private void CloseHistoryCallDetails() => CloseHistoryCallDetails(restoreFocus: true);
+
+        private void CloseHistoryCallDetails(bool restoreFocus)
+        {
+            if (_historyDetails == null)
+                return;
+
+            _historyDetails.Dispose();
+            _historyDetails = null;
+            HistoryDetailsHost.Content = null;
+            HistoryDetailsHost.Visibility = Visibility.Collapsed;
+            UpdateHistoryDetailsLayout();
+            UpdateHistorySelection();
+            if (restoreFocus && _historyDetailsRow?.Focus() != true)
+                HistorySearchButton.Focus();
+            _historyDetailsRow = null;
+        }
+
+        private void HistoryView_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateHistoryDetailsLayout();
+
+        private void UpdateHistoryDetailsLayout()
+        {
+            if (HistoryDetailsHost == null)
+                return;
+
+            bool open = _historyDetails != null;
+            bool compact = open && HistoryView.ActualWidth < 1030;
+            HistoryListPane.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetColumn(HistoryDetailsHost, compact ? 0 : 1);
+            HistoryDetailsColumn.Width = open && !compact
+                ? new GridLength(Math.Clamp(HistoryView.ActualWidth * 0.41, 420, 480))
+                : new GridLength(0);
+            _historyDetails?.SetCompact(compact);
+        }
+
+        private void UpdateHistorySelection()
+        {
+            if (HistoryItemsControl.ItemsSource is IEnumerable<HistoryRow> rows)
+                foreach (var row in rows)
+                {
+                    row.IsSelected = _historyDetails?.Matches(row.CallItem) == true;
+                    row.UseShortDate = _historyDetails != null;
+                }
+        }
 
         private void BindCallHistory(List<CallHistoryItem> history)
         {
@@ -71,6 +155,7 @@ namespace Softphone
             var columns = new HistoryColumns(IsAmoCrmIntegrationEnabled());
             HistoryItemsControl.Tag = columns;
             HistoryItemsControl.ItemsSource = history.Select(call => new HistoryRow(call, columns)).ToList();
+            UpdateHistorySelection();
             ApplyHistoryNumberSearch();
         }
 
@@ -91,11 +176,19 @@ namespace Softphone
 
         private void HistoryView_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Escape || !_historySearchOpen)
+            if (e.Key != Key.Escape)
                 return;
 
-            e.Handled = true;
-            CloseHistorySearch();
+            if (_historyDetails != null && !HistorySearchBox.IsKeyboardFocusWithin)
+            {
+                e.Handled = true;
+                CloseHistoryCallDetails();
+            }
+            else if (_historySearchOpen)
+            {
+                e.Handled = true;
+                CloseHistorySearch();
+            }
         }
 
         private void CloseHistorySearch()
@@ -171,7 +264,7 @@ namespace Softphone
 
         private void QueueVisibleHistoryCrmLookup()
         {
-            if (_historyCrmRefreshQueued || HistoryView?.IsVisible != true)
+            if (_historyCrmRefreshQueued || HistoryListPane?.IsVisible != true)
                 return;
 
             _historyCrmRefreshQueued = true;
@@ -182,7 +275,7 @@ namespace Softphone
         {
             _historyCrmRefreshQueued = false;
             _visibleHistoryCrmRows.Clear();
-            if (!HistoryView.IsVisible || HistoryItemsControl.Tag is not HistoryColumns { ShowCrm: true }
+            if (!HistoryListPane.IsVisible || HistoryItemsControl.Tag is not HistoryColumns { ShowCrm: true }
                 || (_amoCrmService == null && _mikoPbxCdrService == null)
                 || HistoryItemsControl.ItemContainerGenerator.ContainerFromIndex(0) is not FrameworkElement { ActualHeight: > 0 } firstRow)
                 return;
@@ -211,7 +304,7 @@ namespace Softphone
             await _historyCrmSlots.WaitAsync();
             try
             {
-                if (!HistoryView.IsVisible || !_visibleHistoryCrmRows.Contains(row) ||
+                if (!HistoryListPane.IsVisible || !_visibleHistoryCrmRows.Contains(row) ||
                     !ReferenceEquals(row.Columns, HistoryItemsControl.Tag))
                 {
                     row.LookupStarted = false;
@@ -279,6 +372,7 @@ namespace Softphone
                 return;
 
             CloseHistoryClearOverlay(restoreFocus: false);
+            CloseHistoryCallDetails(restoreFocus: false);
             _callHistoryService.ClearHistory();
             _historyViewFilteredCalls = null;
             _historyFilterCaption = null;

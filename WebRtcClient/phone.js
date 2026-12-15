@@ -5074,10 +5074,12 @@ window.SoftphoneWebRtc = (function () {
                 report.forEach((stat) => {
                     const kind = stat.kind || stat.mediaType;
                     if (stat.type === 'inbound-rtp' && kind === 'audio') {
+                        const codec = stat.codecId ? report.get(stat.codecId) : null;
                         inbound = {
                             packetsReceived: stat.packetsReceived || 0,
                             packetsLost: stat.packetsLost || 0,
-                            jitter: stat.jitter || 0
+                            jitter: stat.jitter || 0,
+                            codec: codec?.mimeType
                         };
                     } else if (stat.type === 'remote-inbound-rtp' && kind === 'audio') {
                         remoteInbound = {

@@ -2312,9 +2312,18 @@ namespace Softphone
             else if (remote is { } remR && ReadStatDouble(remR, "roundTripTime") is double remoteRtt)
                 rtt = remoteRtt * 1000.0;
 
-            var quality = recv == 0 && rtt == null && loss == null && jitter == null
+            string? codec = inbound is { } audio ? ReadStatString(audio, "codec")?.ToLowerInvariant() switch
+            {
+                "audio/opus" => "Opus",
+                "audio/pcma" => "PCMA",
+                "audio/pcmu" => "PCMU",
+                "audio/g722" => "G.722",
+                "audio/g729" => "G.729",
+                _ => null
+            } : null;
+            var quality = recv == 0 && rtt == null && loss == null && jitter == null && codec == null
                 ? CallLinkQuality.Measuring()
-                : CallLinkQuality.Evaluate(loss, jitter, rtt);
+                : CallLinkQuality.Evaluate(loss, jitter, rtt, codec);
             EmitLinkQuality(quality);
         }
 

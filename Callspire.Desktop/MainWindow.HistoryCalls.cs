@@ -28,8 +28,13 @@ namespace Softphone
 
         private void CallFromHistoryButton_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button button || button.Tag is not string phoneNumber
-                || string.IsNullOrWhiteSpace(phoneNumber) || _startingHistoryCall)
+            if (sender is Button { Tag: string phoneNumber } button)
+                ShowHistoryCallMenu(button, phoneNumber);
+        }
+
+        internal void ShowHistoryCallMenu(Button button, string phoneNumber)
+        {
+            if (string.IsNullOrWhiteSpace(phoneNumber) || _startingHistoryCall)
                 return;
 
             if (CallHandlingHelpers.FindExistingCallWindow() is CallWindow activeCall)
@@ -49,14 +54,14 @@ namespace Softphone
 
             var menu = new ContextMenu
             {
-                Style = (Style)HistoryView.FindResource("HistoryCallerMenu"),
+                Style = (Style)HistoryListPane.FindResource("HistoryCallerMenu"),
                 PlacementTarget = button,
                 Placement = PlacementMode.Custom,
                 CustomPopupPlacementCallback = PlaceHistoryCallMenu,
                 StaysOpen = false
             };
             AutomationProperties.SetName(menu, "Choose outgoing caller ID or line");
-            var itemStyle = (Style)HistoryView.FindResource("HistoryCallerMenuItem");
+            var itemStyle = (Style)HistoryListPane.FindResource("HistoryCallerMenuItem");
             foreach (var route in routes)
             {
                 var heading = new StackPanel();

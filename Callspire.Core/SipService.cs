@@ -578,6 +578,16 @@ namespace Softphone
 
         /// <summary>Inbound RTP packets at end of last call (null until StopRtpDiagnostics).</summary>
         public int? LastCallInboundRtpPackets { get; private set; }
+        public string? LastCallAudioCodec { get; private set; }
+
+        private void SaveDiagnosticCodec(int payloadType) => LastCallAudioCodec = payloadType switch
+        {
+            0 => "PCMU",
+            8 => "PCMA",
+            9 => "G.722",
+            18 => "G.729",
+            _ => null
+        };
 
         /// <summary>Number of the active or most recent outbound/inbound dial on this SipService instance.</summary>
         public string? ActiveDialNumber => _currentOutgoingDialNumber ?? _lastCalledNumber;
@@ -2956,6 +2966,7 @@ namespace Softphone
                                                 if (mParts.Length >= 4 && int.TryParse(mParts[3], out int negotiatedPT))
                                                 {
                                                     _rtpNegotiatedPayloadType = negotiatedPT;
+                                                    SaveDiagnosticCodec(negotiatedPT);
                                                     AppLog.Log($"[SipService] {(_isSecondaryConnection ? "[Connection2]" : "")} Negotiated codec PT={negotiatedPT}");
                                                     // Inform FilteringAudioSink about the negotiated PT
                                                     _filteringAudioSink?.SetNegotiatedPayloadType(negotiatedPT);
@@ -3154,6 +3165,7 @@ namespace Softphone
                                                 if (mParts.Length >= 4 && int.TryParse(mParts[3], out int negotiatedPT))
                                                 {
                                                     _rtpNegotiatedPayloadType = negotiatedPT;
+                                                    SaveDiagnosticCodec(negotiatedPT);
                                                     _filteringAudioSink?.SetNegotiatedPayloadType(negotiatedPT);
                                                     AppLog.Log($"[SipService] {(_isSecondaryConnection ? "[Connection2]" : "")} 200 OK negotiated codec PT={negotiatedPT}");
                                                 }
@@ -5308,6 +5320,7 @@ namespace Softphone
         {
             _rtpPacketsReceived = 0;
             LastCallInboundRtpPackets = null;
+            LastCallAudioCodec = null;
             _rtpSequenceGaps = 0;
             _rtpLastSequenceNumber = -1;
             _rtpPayloadTypeCounts.Clear();
