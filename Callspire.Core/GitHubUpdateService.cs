@@ -85,7 +85,8 @@ namespace Softphone
                     Version = versionText,
                     Url = uri.AbsoluteUri,
                     Sha256 = digest[7..],
-                    Notes = release.Notes?.Trim()
+                    Notes = release.Notes?.Trim(),
+                    ReleasePageUri = new Uri($"https://github.com/{DefaultRepositorySlug}/releases/tag/{release.Tag}")
                 };
             }
             return null;

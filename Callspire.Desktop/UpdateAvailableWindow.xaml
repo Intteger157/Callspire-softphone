@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
         xmlns:local="clr-namespace:Softphone"
-        Title="Update available" Width="492" Height="460" FontFamily="Segoe UI"
+        Title="Update available" Width="492" SizeToContent="Height" FontFamily="Segoe UI"
         WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
         AllowsTransparency="True" Background="Transparent"
         SnapsToDevicePixels="True" UseLayoutRounding="True">
@@ -33,7 +33,6 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -51,7 +50,7 @@
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
 
-                    <Border Grid.Row="1" Style="{StaticResource UpdateCardStyle}" Margin="0,0,0,14">
+                    <Border Grid.Row="1" Style="{StaticResource UpdateCardStyle}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -76,60 +75,7 @@
                         </Grid>
                     </Border>
 
-                    <Border Grid.Row="2" Style="{StaticResource UpdateCardStyle}">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="Release notes" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
-                            <RichTextBox Grid.Row="1" x:Name="ReleaseNotesViewer" AutomationProperties.Name="Release notes"
-                                         Background="Transparent" BorderThickness="0" Padding="0"
-                                         FontFamily="Segoe UI, Segoe UI Emoji" FontSize="13"
-                                         Foreground="{DynamicResource TextPrimaryBrush}"
-                                         IsReadOnly="True" IsDocumentEnabled="True"
-                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <RichTextBox.Resources>
-                                    <Style TargetType="ScrollBar">
-                                        <Style.Triggers>
-                                            <Trigger Property="Orientation" Value="Vertical">
-                                                <Setter Property="Width" Value="9"/>
-                                                <Setter Property="Background" Value="Transparent"/>
-                                                <Setter Property="Template">
-                                                    <Setter.Value>
-                                                        <ControlTemplate TargetType="ScrollBar">
-                                                            <Grid Background="{TemplateBinding Background}">
-                                                                <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                                                    <Track.DecreaseRepeatButton>
-                                                                        <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
-                                                                    </Track.DecreaseRepeatButton>
-                                                                    <Track.Thumb>
-                                                                        <Thumb>
-                                                                            <Thumb.Template>
-                                                                                <ControlTemplate TargetType="Thumb">
-                                                                                    <Border Margin="2,1" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" Opacity="0.55"/>
-                                                                                </ControlTemplate>
-                                                                            </Thumb.Template>
-                                                                        </Thumb>
-                                                                    </Track.Thumb>
-                                                                    <Track.IncreaseRepeatButton>
-                                                                        <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
-                                                                    </Track.IncreaseRepeatButton>
-                                                                </Track>
-                                                            </Grid>
-                                                        </ControlTemplate>
-                                                    </Setter.Value>
-                                                </Setter>
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </RichTextBox.Resources>
-                            </RichTextBox>
-                        </Grid>
-                    </Border>
-
-                    <StackPanel Grid.Row="3" x:Name="DownloadProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                    <StackPanel Grid.Row="2" x:Name="DownloadProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
                         <TextBlock x:Name="DownloadStatusTextBlock" FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                         <ProgressBar x:Name="DownloadProgressBar" Height="4" Minimum="0" Maximum="100"
@@ -138,22 +84,27 @@
                                      Foreground="{DynamicResource AccentBlueBrush}"/>
                     </StackPanel>
 
-                    <Grid Grid.Row="4" Margin="0,14,0,0">
+                    <Grid Grid.Row="3" Margin="0,14,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock Text="Windows may ask for administrator permission." FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                            <Button x:Name="LaterButton" Content="Update later"
-                                    Style="{StaticResource CompactDialogActionStyle}" Background="Transparent"
-                                    Click="LaterButton_Click" Margin="0,0,8,0"/>
-                            <Button x:Name="GitHubUpdateButton" Content="Download update" Visibility="Collapsed"
-                                    Style="{StaticResource UpdatePrimaryButtonStyle}" Click="GitHubUpdateButton_Click"/>
-                            <Button x:Name="UpdateButton" Content="Start installer" Visibility="Collapsed"
-                                    Style="{StaticResource UpdatePrimaryButtonStyle}" Click="UpdateButton_Click"/>
-                        </StackPanel>
+                        <DockPanel Grid.Row="1" Margin="0,12,0,0" LastChildFill="False">
+                            <Button DockPanel.Dock="Left" x:Name="ViewReleaseButton" Content="View release on GitHub"
+                                    Visibility="Collapsed" Style="{StaticResource CompactDialogActionStyle}"
+                                    Click="ViewReleaseButton_Click" Margin="0,0,8,0"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="LaterButton" Content="Update later"
+                                        Style="{StaticResource CompactDialogActionStyle}" Background="Transparent"
+                                        Click="LaterButton_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="GitHubUpdateButton" Content="Download update" Visibility="Collapsed"
+                                        Style="{StaticResource UpdatePrimaryButtonStyle}" Click="GitHubUpdateButton_Click"/>
+                                <Button x:Name="UpdateButton" Content="Start installer" Visibility="Collapsed"
+                                        Style="{StaticResource UpdatePrimaryButtonStyle}" Click="UpdateButton_Click"/>
+                            </StackPanel>
+                        </DockPanel>
                     </Grid>
                 </Grid>
                 <Button x:Name="UpdateCloseButton" Style="{StaticResource CompactDialogCloseButtonStyle}"

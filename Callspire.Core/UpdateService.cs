@@ -256,6 +256,9 @@ namespace Softphone
         
         [JsonProperty("notes")]
         public string? Notes { get; set; }
+
+        [JsonIgnore]
+        public Uri? ReleasePageUri { get; init; }
         
         [JsonProperty("mandatory")]
         public bool Mandatory { get; set; } = false;

@@ -14,9 +14,10 @@ namespace Softphone
 {
     public partial class UpdateAvailableWindow : Window
     {
-        private UpdateCheckResult _bundle;
+        private readonly UpdateCheckResult _bundle;
         private UpdateInfo? _updateInfo;
-        private string _currentVersion;
+        private Uri? _releasePageUri;
+        private readonly string _currentVersion;
         private readonly bool _isMandatory;
 
         private bool _isDownloading;
@@ -131,19 +132,29 @@ namespace Softphone
                 CurrentVersionTextBlock.Text = _currentVersion.TrimStart('v', 'V');
                 LatestVersionTextBlock.Text = display.Version.TrimStart('v', 'V');
 
-                try
-                {
-                    ReleaseNotesViewer.Document = ReleaseNotesDocument.Create(display.Notes);
-                }
-                catch (Exception ex)
-                {
-                    MainWindow.Log($"[UpdateAvailableWindow] Could not format release notes: {ex.Message}");
-                    ReleaseNotesViewer.Document = ReleaseNotesDocument.CreatePlainText(display.Notes ?? "");
-                }
+                _releasePageUri = display.ReleasePageUri;
+                ViewReleaseButton.Visibility = _releasePageUri == null ? Visibility.Collapsed : Visibility.Visible;
             }
             catch (Exception ex)
             {
                 MainWindow.Log($"[UpdateAvailableWindow] Error loading update info: {ex.Message}");
+            }
+        }
+
+        private void ViewReleaseButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_releasePageUri == null)
+                return;
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(_releasePageUri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                MainWindow.Log($"[UpdateAvailableWindow] Could not open GitHub release: {ex.Message}");
+                CustomMessageBox.Show("Could not open the GitHub release page in your browser.", "Update",
+                    MessageBoxButton.OK, MessageBoxImage.Warning, this);
             }
         }
 
