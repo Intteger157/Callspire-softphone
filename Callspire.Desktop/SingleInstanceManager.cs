@@ -19,6 +19,7 @@ namespace Softphone
     {
         private const string MutexName = "CallspireSoftphone_SingleInstance_Mutex";
         private const string PipeName = "CallspireSoftphone_SingleInstance_Pipe";
+        private const string ActivateMessage = "activate-window";
         private const int MaxPipeServerInstances = 10;
         private static readonly TimeSpan DefaultForwardTimeout = TimeSpan.FromSeconds(60);
         private static readonly string PendingProtocolQueuePath = Path.Combine(
@@ -132,6 +133,8 @@ namespace Softphone
         public static bool SendMessageToExistingInstance(string message)
             => WaitAndForwardToExistingInstance(message, DefaultForwardTimeout);
 
+        public static void ActivateExistingInstance() => TrySendOnce(ActivateMessage, 2000);
+
         private static void ServerLoop()
         {
             try
@@ -205,7 +208,9 @@ namespace Softphone
                         return;
                     }
 
-                    if (message.StartsWith("callspire://", StringComparison.OrdinalIgnoreCase))
+                    if (message == ActivateMessage)
+                        WindowForegroundHelper.RequestUserAttention(mainWindow);
+                    else if (message.StartsWith("callspire://", StringComparison.OrdinalIgnoreCase))
                         mainWindow.HandleProtocolMessage(message);
                 }
 

@@ -30,8 +30,6 @@ namespace Softphone
 
         private sealed class HistoryRow(CallHistoryItem call, HistoryColumns columns) : ObservableObject
         {
-            private string? _contactName;
-            private string? _dealName = call.AmoCrmLeadId is > 0 ? $"Deal #{call.AmoCrmLeadId.Value}" : null;
             private bool _isSelected;
             private bool _useShortDate;
 
@@ -50,8 +48,9 @@ namespace Softphone
             public string CallDirectionIcon => CallItem.IsIncoming ? "CallInbound" : "CallOutbound";
             public string CallDirection => CallItem.IsIncoming ? "Incoming call" : "Outgoing call";
             public Brush CallDirectionColor => CallItem.IsIncoming ? Brushes.DodgerBlue : Brushes.MediumSeaGreen;
-            public string? ContactName { get => _contactName; set => Set(ref _contactName, value); }
-            public string? DealName { get => _dealName; set => Set(ref _dealName, value); }
+            public string? ContactName => CallItem.AmoCrmSnapshot?.ContactName;
+            public string? DealName => CallItem.AmoCrmLeadId is > 0 and long leadId
+                ? CallItem.AmoCrmSnapshot?.GetDealName(leadId) ?? $"Deal #{leadId}" : null;
             public bool IsSelected { get => _isSelected; set => Set(ref _isSelected, value); }
             public bool UseShortDate
             {
@@ -62,10 +61,16 @@ namespace Softphone
                 }
             }
             internal bool LookupStarted { get; set; }
+
+            internal void RefreshCrmDisplay()
+            {
+                OnPropertyChanged(nameof(ContactName));
+                OnPropertyChanged(nameof(DealName));
+            }
         }
 
         private readonly record struct HistoryCrmKey(
-            string Phone, long? LeadId, AmoCrmService? Client, MikoPbxCdrService? Gateway);
+            string Phone, long? LeadId, bool LookupContact, AmoCrmService? Client, MikoPbxCdrService? Gateway);
 
         private readonly Dictionary<HistoryCrmKey, (DateTime Expires, Task<KommoCallContext> Lookup)> _historyCrmLookups = new();
         private readonly SemaphoreSlim _historyCrmSlots = new(3);
@@ -287,13 +292,9 @@ namespace Softphone
             for (int i = first; i < last; i++)
                 _visibleHistoryCrmRows.Add((HistoryRow)HistoryItemsControl.Items[i]);
 
-            var now = DateTime.UtcNow;
-            foreach (var key in _historyCrmLookups.Where(entry => entry.Value.Expires <= now).Select(entry => entry.Key).ToArray())
-                _historyCrmLookups.Remove(key);
-
             foreach (var row in _visibleHistoryCrmRows)
             {
-                if (!row.LookupStarted)
+                if (!row.LookupStarted && NeedsHistoryCrmLookup(row.CallItem))
                     _ = FillHistoryCrmAsync(row);
             }
         }
@@ -311,20 +312,7 @@ namespace Softphone
                     return;
                 }
 
-                long? leadId = row.CallItem.AmoCrmLeadId is > 0 ? row.CallItem.AmoCrmLeadId : null;
-                var key = new HistoryCrmKey(row.NormalizedDigits, leadId, _amoCrmService, _mikoPbxCdrService);
-                if (!_historyCrmLookups.TryGetValue(key, out var cached))
-                {
-                    var lookup = KommoContactDirectory.LookupCallContextAsync(
-                        row.PhoneNumber, key.Client, key.Gateway, leadId, resolveAutomaticLead: false);
-                    cached = (DateTime.UtcNow.AddMinutes(5), lookup);
-                    _historyCrmLookups.Add(key, cached);
-                }
-
-                var match = await cached.Lookup;
-                row.ContactName = match.ContactName;
-                if (!string.IsNullOrWhiteSpace(match.LeadName))
-                    row.DealName = match.LeadName;
+                await LoadHistoryCrmAsync(row.CallItem);
             }
             catch (Exception ex)
             {
@@ -334,6 +322,42 @@ namespace Softphone
             {
                 _historyCrmSlots.Release();
             }
+        }
+
+        private static bool NeedsHistoryCrmLookup(CallHistoryItem call) =>
+            string.IsNullOrWhiteSpace(call.AmoCrmSnapshot?.ContactName) || NeedsHistoryDealName(call);
+
+        private static bool NeedsHistoryDealName(CallHistoryItem call) =>
+            call.AmoCrmLeadId is > 0 && string.IsNullOrWhiteSpace(call.AmoCrmSnapshot?.GetDealName(call.AmoCrmLeadId));
+
+        internal async Task LoadHistoryCrmAsync(CallHistoryItem call)
+        {
+            if (!NeedsHistoryCrmLookup(call) || (_amoCrmService == null && _mikoPbxCdrService == null))
+                return;
+
+            bool lookupContact = string.IsNullOrWhiteSpace(call.AmoCrmSnapshot?.ContactName);
+            long? leadId = NeedsHistoryDealName(call) ? call.AmoCrmLeadId : null;
+            var phone = PhoneNumberHelper.NormalizeDigitsForSearch(call.PhoneNumber);
+            var key = new HistoryCrmKey(phone.Length > 0 ? phone : call.PhoneNumber, leadId, lookupContact,
+                _amoCrmService, _mikoPbxCdrService);
+            var now = DateTime.UtcNow;
+            foreach (var expired in _historyCrmLookups.Where(entry => entry.Value.Lookup.IsCompleted && entry.Value.Expires <= now)
+                         .Select(entry => entry.Key).ToArray())
+                _historyCrmLookups.Remove(expired);
+
+            if (!_historyCrmLookups.TryGetValue(key, out var cached))
+            {
+                var lookup = KommoContactDirectory.LookupCallContextAsync(
+                    call.PhoneNumber, key.Client, key.Gateway, leadId, resolveAutomaticLead: false, lookupContact: lookupContact);
+                cached = (now.AddMinutes(5), lookup);
+                _historyCrmLookups.Add(key, cached);
+            }
+
+            var match = await cached.Lookup;
+            var snapshot = new CallHistoryCrmSnapshot(match.ContactName, match.ContactId, match.LeadId, match.LeadName);
+            if (_callHistoryService.RememberAmoCrmSnapshot(call, snapshot) &&
+                HistoryItemsControl.ItemsSource is IEnumerable<HistoryRow> rows)
+                rows.FirstOrDefault(row => ReferenceEquals(row.CallItem, call))?.RefreshCrmDisplay();
         }
 
         private void ClearHistoryButton_Click(object sender, RoutedEventArgs e)

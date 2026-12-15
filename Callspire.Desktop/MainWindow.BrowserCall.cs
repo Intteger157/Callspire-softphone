@@ -303,7 +303,7 @@ namespace Softphone
             if (failed.NeedsSettings)
             {
                 CancelBrowserCall();
-                OpenSettingsWindow();
+                OpenSettings();
                 return;
             }
 

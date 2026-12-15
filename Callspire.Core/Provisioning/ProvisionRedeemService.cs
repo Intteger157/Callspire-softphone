@@ -20,6 +20,7 @@ namespace Softphone.Provisioning
             public string? UserMessage { get; init; }
             public bool GatewayAuthorized { get; init; }
             public bool KommoConfigured { get; init; }
+            public CallConnectionSlot ConnectionSlot { get; init; } = CallConnectionSlot.Main;
         }
 
         public static bool TryParseLink(string? link, out string tokenId, out string proxyUrl)
@@ -49,8 +50,11 @@ namespace Softphone.Provisioning
             return tokenId.Length > 0 && IsGatewayUrl(proxyUrl);
         }
 
-        public static async Task<Result> RedeemAsync(string tokenId, string proxyUrl)
+        public static async Task<Result> RedeemAsync(string tokenId, string proxyUrl, CallConnectionSlot slot = CallConnectionSlot.Main)
         {
+            if (slot is not (CallConnectionSlot.Main or CallConnectionSlot.Secondary))
+                return Fail("Choose a connection to set up.");
+
             string baseUrl = (proxyUrl ?? "").Trim().TrimEnd('/');
             if (!IsGatewayUrl(baseUrl) || string.IsNullOrWhiteSpace(tokenId))
                 return Fail("Paste the full provisioning link from Callspire PBX Gateway.");
@@ -92,18 +96,31 @@ namespace Softphone.Provisioning
 
                 string cdrUrl = IsGatewayUrl(returnedProxy) ? returnedProxy.TrimEnd('/') : baseUrl;
                 var kommoHints = payload["kommo"] as JObject;
-                bool configureGatewayKommo = ShouldConfigureGatewayKommoFromHints(kommoHints);
+                bool additional = slot == CallConnectionSlot.Secondary;
+                bool configureGatewayKommo = !additional && ShouldConfigureGatewayKommoFromHints(kommoHints);
                 string? kommoUserName = (string?)kommoHints?["kommo_user_name"];
                 string? kommoSubdomain = (string?)kommoHints?["subdomain"];
 
                 var encryptedPassword = TokenEncryption.Encrypt(sipPassword);
-                string? gatewayJwt = await TryWinappGatewayAuthAsync(http, cdrUrl, sipUser, sipPassword).ConfigureAwait(false);
                 bool webRtc = AppSettings.HasMeaningfulWebRtcWsUri(wsUrl);
+                string? gatewayJwt = !additional || webRtc
+                    ? await TryWinappGatewayAuthAsync(http, cdrUrl, sipUser, sipPassword).ConfigureAwait(false)
+                    : null;
+                var additionalTurn = additional && webRtc && !string.IsNullOrEmpty(gatewayJwt)
+                    ? await TryLoadAdditionalTurnAsync(cdrUrl, gatewayJwt, extension).ConfigureAwait(false)
+                    : null;
                 AppSettings? configured = null;
                 try
                 {
                     AppDataHelper.UpdateSettings(settings =>
                     {
+                        configured = settings;
+                        if (additional)
+                        {
+                            ApplyAdditionalLine(settings, sipUser, encryptedPassword, sipServer, wsUrl, webRtc, additionalTurn);
+                            return;
+                        }
+
                         settings.SipUsername = sipUser;
                         settings.SipPasswordEncrypted = encryptedPassword;
                         settings.SipPassword = null;
@@ -131,7 +148,6 @@ namespace Softphone.Provisioning
 
                         if (configureGatewayKommo)
                             AppDataHelper.ApplyProvisionGatewayKommo(settings, kommoSubdomain);
-                        configured = settings;
                     });
                 }
                 catch (Exception ex)
@@ -143,13 +159,13 @@ namespace Softphone.Provisioning
                 string kommoLine = configureGatewayKommo
                     ? $"\nKommo: shared gateway ({kommoUserName ?? "mapped user"})."
                     : "";
-                bool gatewayAuthorized = !string.IsNullOrEmpty(configured?.MikoPbxCdrTokenEncrypted);
+                bool gatewayAuthorized = !additional && !string.IsNullOrEmpty(configured?.MikoPbxCdrTokenEncrypted);
                 string gatewayAuthLine = !gatewayAuthorized
                     ? "\n\nOpen Settings → Integrations → PBX Gateway → Authorize to finish gateway login."
                     : "\n\nGateway login completed automatically.";
                 string userMessage =
                     $"Extension {(string.IsNullOrWhiteSpace(extension) ? sipUser : extension)}" +
-                    kommoLine + gatewayAuthLine;
+                    (additional ? "" : kommoLine + gatewayAuthLine);
 
                 AppLog.Log($"[Provision] settings updated for ext={extension}, server={sipServer}");
                 return new Result
@@ -159,6 +175,7 @@ namespace Softphone.Provisioning
                     UserMessage = userMessage,
                     GatewayAuthorized = gatewayAuthorized,
                     KommoConfigured = configureGatewayKommo,
+                    ConnectionSlot = slot,
                 };
             }
             catch (OperationCanceledException)
@@ -175,6 +192,51 @@ namespace Softphone.Provisioning
             {
                 AppLog.Log($"[Provision] Redeem error: {ex.GetType().Name}");
                 return Fail("Callspire couldn’t use the setup link. Try again or ask your administrator for a new link.");
+            }
+        }
+
+        private static void ApplyAdditionalLine(AppSettings settings, string user, string encryptedPassword,
+            string sipServer, string wsUrl, bool webRtc, SoftphoneAppSettings? turn)
+        {
+            if (!string.Equals(settings.SipServer2, sipServer, StringComparison.OrdinalIgnoreCase))
+                settings.RtpServer2 = null;
+            if (!webRtc || !string.Equals(settings.WebRtcWsUri2, wsUrl, StringComparison.Ordinal))
+            {
+                settings.SecondaryWebRtcTurnUri = null;
+                settings.SecondaryWebRtcTurnUsername = null;
+                TurnPasswordProvider.ClearSecondaryTurnPassword(settings);
+            }
+
+            settings.SecondaryConnectionTransport = webRtc ? "WebRtc" : "Sip";
+            settings.SipServer2 = string.IsNullOrWhiteSpace(sipServer) ? null : sipServer;
+            settings.SipUsername2 = user;
+            settings.SipPasswordEncrypted2 = encryptedPassword;
+            settings.WebRtcWsUri2 = webRtc ? wsUrl : null;
+            settings.WebRtcUsername2 = webRtc ? user : null;
+            settings.WebRtcPasswordEncrypted2 = webRtc ? encryptedPassword : null;
+
+            if (webRtc && !string.IsNullOrWhiteSpace(turn?.TurnUri))
+            {
+                settings.SecondaryWebRtcTurnUri = turn.TurnUri.Trim();
+                settings.SecondaryWebRtcTurnUsername = turn.TurnUsername?.Trim();
+                settings.SecondaryWebRtcTurnPassword = null;
+                settings.SecondaryWebRtcTurnPasswordEncrypted = string.IsNullOrWhiteSpace(turn.TurnPassword)
+                    ? null : TokenEncryption.Encrypt(turn.TurnPassword);
+            }
+        }
+
+        private static async Task<SoftphoneAppSettings?> TryLoadAdditionalTurnAsync(string url, string jwt, string extension)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var gateway = new MikoPbxCdrService(url, jwt, extension);
+            try
+            {
+                var (settings, _) = await gateway.GetSoftphoneAppSettingsAsync(timeout.Token).ConfigureAwait(false);
+                return settings;
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                return null;
             }
         }
 

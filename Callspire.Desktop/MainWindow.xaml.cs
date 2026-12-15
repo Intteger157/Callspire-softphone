@@ -35,6 +35,8 @@ namespace Softphone
         private static readonly TimeSpan _secondarySipMaintenanceInterval = TimeSpan.FromMinutes(30);
         private CallHistoryService _callHistoryService;
         private CallStatisticsReport? _lastStatisticsReport;
+        private int _statisticsRequest;
+        private bool _updatingStatisticsDates;
         private List<CallHistoryItem>? _historyViewFilteredCalls;
         private string? _historyFilterCaption;
         private System.Windows.Threading.DispatcherTimer? _statisticsRefreshDebounceTimer;
@@ -61,9 +63,7 @@ namespace Softphone
         private static AmoCrmService? _amoCrmService;
         private string? _amoCrmConnectionSource;
         private readonly SemaphoreSlim _amoCrmInitSemaphore = new SemaphoreSlim(1, 1);
-        private readonly object _kommoWarningLock = new object();
-        private bool _kommoIntegrationWarningShown;
-        private bool _kommoIntegrationWarningShowing;
+        internal string? KommoConnectionIssue { get; private set; }
         private CancellationTokenSource? _kommoDeferredRetryCts;
 
         // Callspire PBX Gateway client (JWT API)
@@ -178,7 +178,7 @@ namespace Softphone
             InitializeComponent();
             SingleInstanceManager.RegisterMainWindow(this);
             _instance = this; // Сохраняем ссылку на экземпляр
-            _callHistoryService = new CallHistoryService();
+            _callHistoryService = CallHistoryService.Instance;
 
             // Track most recent user input to avoid unexpected automatic call triggers.
             try
@@ -196,6 +196,7 @@ namespace Softphone
             InitializeStatisticsFilters();
 
             NativeWindowAppearanceManager.Attach(this);
+            SourceInitialized += (_, _) => WindowsTrayIcon.Attach(this, ExitFromTray);
             
             // Устанавливаем начальный статус
             UpdateConnectionStatus();
@@ -229,13 +230,12 @@ namespace Softphone
                 _ = Task.Run(() => AmoCrmWorkerAsync());
             }
             
-            // Автоматическая очистка старых записей (старше 7 дней) и истории звонков при старте приложения
+            // Local audio files have their own cleanup policy.
             _ = Task.Run(() =>
             {
                 try
                 {
                     AppDataHelper.CleanupOldRecordings(retentionDays: 7);
-                    _callHistoryService.CleanupOldHistory(retentionDays: 7);
                 }
                 catch (Exception ex)
                 {
@@ -317,12 +317,29 @@ namespace Softphone
             _ = CheckForUpdatesOnStartupAsync();
         }
 
-        /// <summary>
-        /// Обработчик закрытия главного окна - предотвращает закрытие приложения при активных звонках
-        /// </summary>
+        private bool _exitRequested;
+
+        private void ExitFromTray()
+        {
+            _exitRequested = true;
+            try { Close(); }
+            finally { _exitRequested = false; }
+        }
+
         private void MainWindow_Closing(object? sender, CancelEventArgs e)
         {
             if (_isShuttingDown) return;
+
+            if (!_exitRequested)
+            {
+                e.Cancel = true;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _settingsPane?.OnNavigatedAway();
+                    Hide();
+                });
+                return;
+            }
 
             // КРИТИЧНО: Проверяем наличие активных звонков перед закрытием
             var existingCallWindow = CallHandlingHelpers.FindExistingCallWindow();
@@ -336,19 +353,15 @@ namespace Softphone
                 // Отменяем закрытие окна
                 e.Cancel = true;
                 
-                // Показываем сообщение пользователю
-                CustomMessageBox.Show(
-                    "Cannot close application while a call is active. Please end the call first.",
-                    "Active Call",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning,
-                    this);
-                
-                // Активируем окно звонка, если оно существует
-                if (existingCallWindow != null)
+                Dispatcher.BeginInvoke(() =>
                 {
-                    existingCallWindow.FocusCall();
-                }
+                    if (!IsVisible || WindowState == WindowState.Minimized)
+                        WindowForegroundHelper.RequestUserAttention(this);
+                    CustomMessageBox.Show(
+                        "End the active call before exiting Callspire.", "Active call",
+                        MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                    existingCallWindow?.FocusCall();
+                });
                 
                 return;
             }
@@ -356,7 +369,7 @@ namespace Softphone
             // Если нет активных звонков, разрешаем закрытие
             Log("[MainWindow] Closing: No active calls, proceeding with shutdown");
 
-            // Close any non-modal child windows (Settings, Logs, etc.) so they can't outlive MainWindow.
+            // Close non-modal child windows so they can't outlive MainWindow.
             _isShuttingDown = true;
             CloseHistoryCallDetails(restoreFocus: false);
             try { CloseChildWindowsBestEffort(); } catch { }
@@ -373,7 +386,7 @@ namespace Softphone
                 foreach (var w in windows)
                 {
                     if (w == this) continue;
-                    if (w is SettingsWindow || w is LogWindow)
+                    if (w is LogWindow)
                     {
                         try { w.Close(); } catch { }
                     }
@@ -770,7 +783,7 @@ namespace Softphone
                 {
                     Dispatcher.Invoke(() =>
                     {
-                        Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault()?.RefreshTurnFieldsFromSettings();
+                        _settingsPane?.RefreshTurnFieldsFromSettings();
                     });
 
                     if (ShouldUseWebRtc() && !CallHandlingHelpers.IsWebRtcCallActive())
@@ -1859,7 +1872,7 @@ namespace Softphone
         }
         
         /// <summary>
-        /// Получает общий экземпляр WebRTC сервиса для использования в SettingsWindow
+        /// Получает общий экземпляр WebRTC сервиса для использования в settings pane
         /// </summary>
         public static WebRtcStatusService? GetSharedWebRtcStatusService()
         {
@@ -1867,7 +1880,7 @@ namespace Softphone
         }
         
         /// <summary>
-        /// Устанавливает общий экземпляр WebRTC сервиса из SettingsWindow
+        /// Устанавливает общий экземпляр WebRTC сервиса из settings pane
         /// </summary>
         public static void SetSharedWebRtcStatusService(WebRtcStatusService? service)
         {
@@ -1877,49 +1890,6 @@ namespace Softphone
 
         // WindowChrome теперь обрабатывает изменение размера автоматически
         // Удалены все кастомные resize grips и Win32 API вызовы
-
-        private void OpenSettingsWindow(bool showAudio = false, bool showIntegrations = false, bool showConnections = false)
-        {
-            // Если окно настроек уже открыто — просто поднимаем его.
-            var existing = Application.Current?.Windows.OfType<SettingsWindow>().FirstOrDefault();
-            if (existing != null)
-            {
-                try
-                {
-                    if (existing.WindowState == WindowState.Minimized)
-                        existing.WindowState = WindowState.Normal;
-                    existing.Activate();
-                    existing.Focus();
-                    existing.SyncKommoGatewayModuleFromMain();
-                    if (showAudio)
-                        existing.ShowAudioSettings();
-                    if (showIntegrations)
-                        existing.ShowIntegrationsSettings();
-                    if (showConnections)
-                        existing.ShowConnectionSettings();
-                }
-                catch { }
-                return;
-            }
-
-            var settingsWindow = new SettingsWindow();
-
-            // Немодально: главное окно остается доступным.
-            CenterNonOwnedWindowOverThis(settingsWindow);
-            settingsWindow.Show();
-            if (showAudio)
-                settingsWindow.ShowAudioSettings();
-            if (showIntegrations)
-                settingsWindow.ShowIntegrationsSettings();
-            if (showConnections)
-                settingsWindow.ShowConnectionSettings();
-            try
-            {
-                settingsWindow.Activate();
-                settingsWindow.Focus();
-            }
-            catch { }
-        }
 
         private void CenterNonOwnedWindowOverThis(Window child)
         {
@@ -2141,7 +2111,7 @@ namespace Softphone
         private void ShowView(Grid view)
         {
             CloseProfileMenu();
-            if (view != DialerView)
+            if (view != DialerView && view != SettingsWorkspace)
                 CancelBrowserCall();
             if (view != HistoryView)
             {
@@ -2151,6 +2121,10 @@ namespace Softphone
             DialerWorkspace.Visibility = view == DialerView ? Visibility.Visible : Visibility.Collapsed;
             HistoryView.Visibility = view == HistoryView ? Visibility.Visible : Visibility.Collapsed;
             StatisticsView.Visibility = view == StatisticsView ? Visibility.Visible : Visibility.Collapsed;
+            if (view != SettingsWorkspace && SettingsWorkspace.Visibility == Visibility.Visible)
+                _settingsPane?.OnNavigatedAway();
+            SettingsWorkspace.Visibility = view == SettingsWorkspace ? Visibility.Visible : Visibility.Collapsed;
+            UpdateProfileConnectionNotice();
             
             // Обновляем выделение кнопок в зависимости от активного вида
             UpdateButtonSelection(view);
@@ -2165,6 +2139,8 @@ namespace Softphone
             HistoryButton.Background = System.Windows.Media.Brushes.Transparent;
             HistoryButton.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
 
+            SettingsButton.ClearValue(Control.BackgroundProperty);
+            SettingsButton.ClearValue(Control.ForegroundProperty);
             StatisticsButton.Background = System.Windows.Media.Brushes.Transparent;
             StatisticsButton.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
             
@@ -2183,6 +2159,11 @@ namespace Softphone
             {
                 StatisticsButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
                 StatisticsButton.Foreground = System.Windows.Media.Brushes.White;
+            }
+            else if (activeView == SettingsWorkspace)
+            {
+                SettingsButton.SetResourceReference(Control.BackgroundProperty, "AccentSubtleBrush");
+                SettingsButton.SetResourceReference(Control.ForegroundProperty, "AccentTextBrush");
             }
         }
 
@@ -2211,6 +2192,7 @@ namespace Softphone
                 return;
 
             StatisticsPeriodComboBox.Items.Clear();
+            StatisticsPeriodComboBox.Items.Add(new ComboBoxItem { Tag = CallStatisticsPeriod.RetainedHistory });
             StatisticsPeriodComboBox.Items.Add(new ComboBoxItem { Content = "Last 7 days", Tag = CallStatisticsPeriod.Last7Days });
             StatisticsPeriodComboBox.Items.Add(new ComboBoxItem { Content = "Today", Tag = CallStatisticsPeriod.Today });
             StatisticsPeriodComboBox.Items.Add(new ComboBoxItem { Content = "Yesterday", Tag = CallStatisticsPeriod.Yesterday });
@@ -2236,21 +2218,45 @@ namespace Softphone
                 StatisticsDirectionComboBox.SelectedIndex = 0;
             }
 
-            var retentionStart = DateTime.Now.Date.AddDays(-(CallStatisticsService.RetentionDays - 1));
-            if (StatisticsCustomFromDatePicker != null)
-            {
-                StatisticsCustomFromDatePicker.DisplayDateStart = retentionStart;
-                StatisticsCustomFromDatePicker.DisplayDateEnd = DateTime.Now.Date;
-                StatisticsCustomFromDatePicker.SelectedDate = retentionStart;
-            }
-            if (StatisticsCustomToDatePicker != null)
-            {
-                StatisticsCustomToDatePicker.DisplayDateStart = retentionStart;
-                StatisticsCustomToDatePicker.DisplayDateEnd = DateTime.Now.Date;
-                StatisticsCustomToDatePicker.SelectedDate = DateTime.Now.Date;
-            }
-
+            ApplyStatisticsDateBounds(CallHistoryRetention.Normalize(AppDataHelper.LoadSettingsOrNew().CallHistoryRetentionDays));
             RefreshStatisticsConnectionComboLabels();
+        }
+
+        private void ApplyStatisticsDateBounds(int retentionDays)
+        {
+            ((ComboBoxItem)StatisticsPeriodComboBox.Items[0]).Content = $"Saved history ({retentionDays} days)";
+            var today = DateTime.Today;
+            var oldest = CallHistoryRetention.GetStartDate(today, retentionDays);
+            _updatingStatisticsDates = true;
+            try
+            {
+                UpdateBounds(StatisticsCustomFromDatePicker, oldest);
+                UpdateBounds(StatisticsCustomToDatePicker, today);
+            }
+            finally { _updatingStatisticsDates = false; }
+
+            void UpdateBounds(DatePicker picker, DateTime defaultDate)
+            {
+                var previous = picker.SelectedDate ?? defaultDate;
+                var selected = previous < oldest ? oldest : previous > today ? today : previous;
+                picker.DisplayDateEnd = today;
+                picker.DisplayDateStart = oldest;
+                if (picker.SelectedDate != selected)
+                    picker.SelectedDate = selected;
+            }
+        }
+
+        internal void OnCallHistoryRetentionChanged()
+        {
+            if (HistoryView.Visibility == Visibility.Visible)
+            {
+                _historyViewFilteredCalls = null;
+                _historyFilterCaption = null;
+                CloseHistoryCallDetails();
+                LoadCallHistory();
+            }
+            if (StatisticsView.Visibility == Visibility.Visible)
+                _ = LoadCallStatisticsAsync();
         }
 
         private void RefreshStatisticsConnectionComboLabels()
@@ -2280,7 +2286,7 @@ namespace Softphone
 
         private async void StatisticsCustomDatePicker_SelectedDateChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (StatisticsView?.Visibility != Visibility.Visible)
+            if (_updatingStatisticsDates || StatisticsView?.Visibility != Visibility.Visible)
                 return;
             if (StatisticsPeriodComboBox?.SelectedItem is not ComboBoxItem item ||
                 item.Tag is not CallStatisticsPeriod period ||
@@ -2290,7 +2296,7 @@ namespace Softphone
             await LoadCallStatisticsAsync();
         }
 
-        private CallStatisticsFilter BuildStatisticsFilter()
+        private CallStatisticsFilter BuildStatisticsFilter(int retentionDays)
         {
             var scope = CallStatisticsScope.All;
             var direction = CallStatisticsDirection.All;
@@ -2306,6 +2312,7 @@ namespace Softphone
             return new CallStatisticsFilter
             {
                 Period = GetSelectedStatisticsPeriod(),
+                RetentionDays = retentionDays,
                 Scope = scope,
                 Direction = direction,
                 CustomFrom = StatisticsCustomFromDatePicker?.SelectedDate,
@@ -2315,9 +2322,14 @@ namespace Softphone
 
         private async System.Threading.Tasks.Task LoadCallStatisticsAsync()
         {
-            var filter = BuildStatisticsFilter();
+            int request = ++_statisticsRequest;
+            int retentionDays = CallHistoryRetention.Normalize(AppDataHelper.LoadSettingsOrNew().CallHistoryRetentionDays);
+            ApplyStatisticsDateBounds(retentionDays);
+            var filter = BuildStatisticsFilter(retentionDays);
             var names = GetStatisticsConnectionNames();
             bool amoEnabled = IsAmoCrmStatisticsEnabled();
+            StatisticsExportCsvButton.IsEnabled = false;
+            _lastStatisticsReport = null;
 
             var report = await System.Threading.Tasks.Task.Run(() =>
             {
@@ -2330,13 +2342,12 @@ namespace Softphone
                     names.SecondaryEnabled);
             });
 
+            if (request != _statisticsRequest)
+                return;
             _lastStatisticsReport = report;
-
-            Dispatcher.Invoke(() =>
-            {
-                RefreshStatisticsConnectionComboLabels();
-                BindStatisticsReport(report, names.SecondaryEnabled, amoEnabled);
-            });
+            StatisticsExportCsvButton.IsEnabled = true;
+            RefreshStatisticsConnectionComboLabels();
+            BindStatisticsReport(report, names.SecondaryEnabled, amoEnabled);
         }
 
         private bool IsAmoCrmStatisticsEnabled()
@@ -2369,22 +2380,24 @@ namespace Softphone
 
             if (StatisticsPeriodHintTextBlock != null)
                 StatisticsPeriodHintTextBlock.Text =
-                    $"Showing {s.TotalCompleted} completed call(s) from {report.FromInclusive:yyyy-MM-dd} to {report.ToInclusive:yyyy-MM-dd}";
+                    report.FromInclusive == report.ToInclusive
+                        ? $"{report.FromInclusive:MMM d, yyyy}  •  {s.TotalCompleted:N0} {(s.TotalCompleted == 1 ? "call" : "calls")}"
+                        : $"{report.FromInclusive:MMM d, yyyy} – {report.ToInclusive:MMM d, yyyy}  •  {s.TotalCompleted:N0} {(s.TotalCompleted == 1 ? "call" : "calls")}";
 
             StatsKpiTotal.Text = s.TotalCompleted.ToString();
-            StatsKpiDirectionHint.Text = s.TotalCompleted > 0 ? $"In {s.Incoming} · Out {s.Outgoing}" : "No calls";
+            StatsKpiDirectionHint.Text = $"{s.Incoming:N0} in / {s.Outgoing:N0} out";
 
             StatsKpiAnswered.Text = s.Successful.ToString();
-            StatsKpiSuccessRate.Text = s.TotalCompleted > 0 ? $"{s.SuccessRatePercent}% success rate" : "—";
+            StatsKpiSuccessRate.Text = s.TotalCompleted > 0 ? $"{s.SuccessRatePercent:0.#}% of calls" : "—";
 
             StatsKpiUnanswered.Text = s.Unsuccessful.ToString();
             StatsKpiUnansweredHint.Text = s.Unsuccessful > 0
-                ? $"Failed {s.Failed} · Cancelled {s.Cancelled}"
+                ? $"{100 - s.SuccessRatePercent:0.#}% of calls"
                 : "—";
 
             StatsKpiTalkTime.Text = CallStatisticsService.FormatDuration(s.TotalTalkTime);
             StatsKpiAvgTalk.Text = s.Successful > 0
-                ? $"Avg {CallStatisticsService.FormatDuration(s.AverageTalkTime)}"
+                ? $"Avg. {CallStatisticsService.FormatDuration(s.AverageTalkTime)}"
                 : "—";
 
             StatsKpiContactRate.Text = s.Outgoing > 0 ? $"{s.ContactRatePercent}%" : "—";
@@ -2393,19 +2406,23 @@ namespace Softphone
                 : "Avg ring —";
 
             StatsKpiMissed.Text = s.Missed.ToString();
-            StatsKpiFailedCancelled.Text = s.Missed > 0 ? "Incoming · not answered" : "—";
+            StatsKpiFailedCancelled.Text = s.Incoming > 0 ? $"Of {s.Incoming:N0} incoming" : "No incoming calls";
 
-            StatsDailyChartItems.ItemsSource = report.DailyBuckets;
-            StatsHourlyChartItems.ItemsSource = report.HourlyBuckets;
+            StatsTimelineGrouping.Text = StatsTimelineChart.SetTimeline(report);
+            StatsHourlyChart.SetHours(report);
             StatsPeakHourText.Text = report.PeakHour >= 0
-                ? $"Peak hour: {report.PeakHour:00}:00–{report.PeakHour:00}:59"
-                : "No activity";
+                ? $"Peak {report.PeakHour:00}:00–{report.PeakHour:00}:59  •  {report.HourlyBuckets[report.PeakHour].Total:N0} calls"
+                : "";
 
-            StatsOutcomeAnswered.Text = $"● Answered conversations: {s.Successful}";
-            StatsOutcomeCancelled.Text = $"● Cancelled / no answer: {s.Cancelled}";
-            StatsOutcomeAgentCancel.Text = $"● Hung up before answer (you): {s.AgentCancelledBeforeAnswer}";
-            StatsOutcomeFailed.Text = $"● Technical failures: {s.Failed}";
-            StatsOutcomeMissed.Text = $"● Missed incoming: {s.Missed}";
+            StatsOutcomeAnswered.Text = s.Successful.ToString("N0");
+            StatsOutcomeUnanswered.Text = s.Unsuccessful.ToString("N0");
+            StatsOutcomeCancelled.Text = s.Cancelled.ToString("N0");
+            StatsOutcomeAgentCancel.Text = s.AgentCancelledBeforeAnswer.ToString("N0");
+            StatsOutcomeFailed.Text = s.Failed.ToString("N0");
+            StatsOutcomeMissed.Text = s.Missed.ToString("N0");
+            StatsOutcomeAnsweredWidth.Width = new GridLength(s.Successful, GridUnitType.Star);
+            StatsOutcomeUnansweredWidth.Width = new GridLength(s.Unsuccessful, GridUnitType.Star);
+            StatsOutcomeAnsweredSegment.CornerRadius = s.Unsuccessful == 0 ? new CornerRadius(3) : new CornerRadius(3, 0, 0, 3);
 
             bool showConnectionCompare = report.Filter.Scope == CallStatisticsScope.All && secondaryEnabled;
             StatsConnectionComparePanel.Visibility = showConnectionCompare ? Visibility.Visible : Visibility.Collapsed;
@@ -2414,7 +2431,7 @@ namespace Softphone
                 StatsConnectionCompareItems.ItemsSource = report.ConnectionCompare.Select(row => new
                 {
                     row.Name,
-                    Detail = $"{row.Summary.TotalCompleted} calls · {row.Summary.SuccessRatePercent}% answered · talk {CallStatisticsService.FormatDuration(row.Summary.TotalTalkTime)}"
+                    Detail = $"{row.Summary.TotalCompleted:N0} calls  /  {row.Summary.SuccessRatePercent:0.#}% answered"
                 }).ToList();
             }
 
@@ -2423,7 +2440,8 @@ namespace Softphone
                 StatsTransportEmptyText.Visibility = Visibility.Collapsed;
                 StatsTransportItems.ItemsSource = report.TransportStats.Select(t => new
                 {
-                    Detail = $"{t.Label}: {t.Summary.TotalCompleted} calls, {t.Summary.SuccessRatePercent}% answered, avg {CallStatisticsService.FormatDuration(t.Summary.AverageTalkTime)}"
+                    Name = t.Label,
+                    Detail = $"{t.Summary.TotalCompleted:N0} calls  /  {t.Summary.SuccessRatePercent:0.#}% answered"
                 }).ToList();
             }
             else
@@ -2436,17 +2454,12 @@ namespace Softphone
             if (amoEnabled)
             {
                 var crm = report.Crm;
-                StatsCrmLinked.Text = $"● Attached to AmoCRM lead: {crm.LinkedToLead} / {crm.TotalCompleted}";
-                StatsCrmSentToContact.Text = crm.SentToContact > 0
-                    ? $"● Sent to AmoCRM contact (no lead): {crm.SentToContact} / {crm.TotalCompleted}"
-                    : "● Sent to AmoCRM contact (no lead): none";
-                StatsCrmRecorded.Text = $"● Local recording saved: {crm.WithRecording} / {crm.TotalCompleted}";
-                StatsCrmUploaded.Text = crm.WithRecording > 0
-                    ? $"● Sent to AmoCRM: {crm.UploadedToAmo} / {crm.WithRecording}"
-                    : "● Sent to AmoCRM: — (no recordings)";
-                StatsCrmUploadIssues.Text = crm.RecordingNotInAmo > 0
-                    ? $"● Recording not in AmoCRM: {crm.RecordingNotInAmo} (failed {crm.UploadFailed}, cancelled {crm.UploadCancelled})"
-                    : "● Recording not in AmoCRM: none";
+                StatsCrmLinked.Text = $"{crm.LinkedToLead:N0} / {crm.TotalCompleted:N0}";
+                StatsCrmSentToContact.Text = $"{crm.SentToContact:N0} / {crm.TotalCompleted:N0}";
+                StatsCrmRecorded.Text = $"{crm.WithRecording:N0} / {crm.TotalCompleted:N0}";
+                StatsCrmUploaded.Text = crm.UploadedToAmo.ToString("N0");
+                StatsCrmUploadIssues.Text = crm.RecordingNotInAmo.ToString("N0");
+                StatsCrmUploadIssues.ToolTip = $"Across these calls: {crm.UploadFailed:N0} failed uploads, {crm.UploadCancelled:N0} cancelled uploads";
             }
 
             if (report.CallerIdStats.Count > 0)
@@ -2454,7 +2467,8 @@ namespace Softphone
                 StatsCallerIdEmptyText.Visibility = Visibility.Collapsed;
                 StatsCallerIdItems.ItemsSource = report.CallerIdStats.Select(c => new
                 {
-                    Detail = $"{c.CallerId}: {c.Answered}/{c.Total} answered ({c.SuccessRatePercent}%)"
+                    Name = c.CallerId,
+                    Detail = $"{c.Answered:N0} / {c.Total:N0} answered ({c.SuccessRatePercent:0.#}%)"
                 }).ToList();
             }
             else
@@ -2469,7 +2483,7 @@ namespace Softphone
                 StatsTopNumbersItems.ItemsSource = report.TopNumbers.Select(n => new
                 {
                     n.PhoneNumber,
-                    Detail = $"{n.TotalCalls} calls · {n.Answered} ans · {CallStatisticsService.FormatDuration(n.TotalTalkTime)}"
+                    Detail = $"{n.TotalCalls:N0} calls  /  {n.Answered:N0} answered"
                 }).ToList();
             }
             else
@@ -2488,7 +2502,7 @@ namespace Softphone
             if (StatisticsPeriodComboBox?.SelectedItem is ComboBoxItem item &&
                 item.Tag is CallStatisticsPeriod period)
                 return period;
-            return CallStatisticsPeriod.Last7Days;
+            return CallStatisticsPeriod.RetainedHistory;
         }
 
         private (string MainName, string SecondaryName, bool SecondaryEnabled) GetStatisticsConnectionNames()
@@ -2520,7 +2534,7 @@ namespace Softphone
             return (mainName, secondaryName, secondaryEnabled);
         }
 
-        private void StatisticsKpi_Click(object sender, MouseButtonEventArgs e)
+        private void StatisticsKpi_Click(object sender, RoutedEventArgs e)
         {
             if (_lastStatisticsReport == null || sender is not FrameworkElement el)
                 return;
@@ -2544,7 +2558,7 @@ namespace Softphone
             OpenHistoryFromStatistics(drill, caption);
         }
 
-        private void StatisticsTopNumber_Click(object sender, MouseButtonEventArgs e)
+        private void StatisticsTopNumber_Click(object sender, RoutedEventArgs e)
         {
             if (_lastStatisticsReport == null || sender is not FrameworkElement { Tag: string phone })
                 return;
@@ -2567,7 +2581,7 @@ namespace Softphone
             BindCallHistory(filtered);
         }
 
-        private void StatisticsCrmMetric_Click(object sender, MouseButtonEventArgs e)
+        private void StatisticsCrmMetric_Click(object sender, RoutedEventArgs e)
         {
             if (_lastStatisticsReport == null || sender is not FrameworkElement { Tag: string tag })
                 return;
@@ -2593,6 +2607,8 @@ namespace Softphone
             LoadCallHistory();
             ScheduleStatisticsRefresh();
         }
+
+        internal void RefreshHistoryAfterKommoResubmit() => RefreshVisibleDashboards();
 
         private void ScheduleStatisticsRefresh()
         {
@@ -2689,11 +2705,6 @@ namespace Softphone
                 e.Handled = true;
                 OpenHistoryCallDetails(callItem, row);
             }
-        }
-
-        private void SettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            OpenSettingsWindow();
         }
 
         private bool _profileMainReconnecting;
@@ -3047,7 +3058,7 @@ namespace Softphone
         /// <summary>
         /// Инициализирует второе SIP подключение (только SIP, независимо от основного)
         /// </summary>
-        public async System.Threading.Tasks.Task InitializeSecondConnectionAsync()
+        public async System.Threading.Tasks.Task InitializeSecondConnectionAsync(bool forceReconnect = false)
         {
             await _secondConnectionInitSemaphore.WaitAsync().ConfigureAwait(false);
             try
@@ -3101,7 +3112,7 @@ namespace Softphone
                 Log($"[MainWindow] InitializeSecondConnectionAsync: Found second connection settings - Server2='{settings.SipServer2}', Username2='{settings.SipUsername2}', UseTls2={settings.SipUseTls2}, UseSrtp2={settings.SipUseSrtp2}");
 
                 string connectionFingerprint = $"{settings.SipServer2}|{settings.SipUsername2}|{settings.SipUseTls2}|{settings.SipUseSrtp2}";
-                if (_sipService2 != null
+                if (!forceReconnect && _sipService2 != null
                     && string.Equals(connectionFingerprint, _secondaryConnectionFingerprint, StringComparison.Ordinal)
                     && _sipService2.IsRegistered)
                 {
@@ -4885,12 +4896,7 @@ namespace Softphone
         // Maximize/restore disabled by request.
         // Work-area clamping + maximize block: WindowWorkAreaHelper via NativeWindowAppearanceManager.
 
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            _sipService?.Dispose();
-            _sipService2?.Dispose();
-            Close();
-        }
+        private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
         protected override void OnClosed(EventArgs e)
         {
@@ -5028,7 +5034,9 @@ namespace Softphone
             }
         }
 
-        private void ShowLogsButton_Click(object sender, RoutedEventArgs e)
+        private void ShowLogsButton_Click(object sender, RoutedEventArgs e) => ShowLogs();
+
+        internal void ShowLogs()
         {
             if (_logWindow == null || !_logWindow.IsLoaded)
             {
@@ -5174,7 +5182,7 @@ namespace Softphone
         private long _connectionDisplayNamesSettingsTicks = long.MinValue;
         
         /// <summary>
-        /// Публичное свойство для получения текущего статуса подключения (для синхронизации с SettingsWindow)
+        /// Публичное свойство для получения текущего статуса подключения (для синхронизации с settings pane)
         /// </summary>
         public string ConnectionStatus
         {
@@ -5308,7 +5316,7 @@ namespace Softphone
                     MainStatusIndicator.Background = statusColor;
                     _lastIsConnected = isConnected;
                     
-                    // Уведомляем SettingsWindow об изменении статуса для синхронизации
+                    // Уведомляем settings pane об изменении статуса для синхронизации
                     string fullStatus = useWebRtc ? newStatus : $"Connected with SIP";
                     OnConnectionStatusChanged?.Invoke(fullStatus);
                 }
@@ -5429,13 +5437,15 @@ namespace Softphone
                 
                 bool isEnabled = settings != null && settings.EnableAmoCrmIntegration;
                 _profileAmoCrmEnabled = isEnabled;
+                if (!isEnabled)
+                    KommoConnectionIssue = null;
                 if (HistoryView?.IsVisible == true &&
                     HistoryItemsControl.Tag is HistoryColumns columns && columns.ShowCrm != isEnabled)
                     LoadCallHistory();
 
                 bool isConnected = isEnabled && !_profileAmoCrmReconnecting && IsAmoCrmServiceInitialized();
                 string newStatus = !isEnabled ? "Disabled"
-                    : _profileAmoCrmReconnecting ? "Reconnecting…" : isConnected ? "Connected" : "Not connected";
+                    : _profileAmoCrmReconnecting ? "Reconnecting…" : isConnected ? "Connected" : KommoConnectionIssue ?? "Not connected";
                 Brush statusColor = isConnected 
                     ? (Brush)FindResource("AccentGreenBrush")
                     : (Brush)FindResource(isEnabled ? "ConnectionAttentionBrush" : "TextSecondaryBrush");
@@ -5452,6 +5462,14 @@ namespace Softphone
             {
                 Log($"[MainWindow] Error in UpdateAmoCrmConnectionStatus: {ex.Message}");
             }
+        }
+
+        private void SetKommoConnectionIssue(string? message)
+        {
+            KommoConnectionIssue = message;
+            UpdateAmoCrmConnectionStatus();
+            UpdateProfileConnectionNotice();
+            _settingsPane?.ShowKommoConnectionIssue(KommoConnectionIssue);
         }
         
         /// <summary>
@@ -5868,7 +5886,7 @@ namespace Softphone
 
         private void NotifySettingsKommoGatewayModuleStatus()
         {
-            var settingsWindow = Application.Current?.Windows.OfType<SettingsWindow>().FirstOrDefault();
+            var settingsWindow = _settingsPane;
             settingsWindow?.SyncKommoGatewayModuleFromMain(refreshFromGateway: false);
         }
 
@@ -6117,22 +6135,28 @@ namespace Softphone
             return Task.Run(async () =>
             {
                 await _amoCrmInitSemaphore.WaitAsync().ConfigureAwait(false);
-                var warningShownThisInit = false;
-                async Task ShowKommoWarningIfNeededAsync(string authMode, KommoInitFailureKind failureKind, string? errorDetails = null)
+                var issueReported = false;
+                async Task ReportKommoFailureAsync(string authMode, KommoInitFailureKind failureKind, string? errorDetails = null)
                 {
-                    if (warningShownThisInit)
+                    if (issueReported)
                         return;
+
+                    issueReported = true;
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        string status = failureKind switch
+                        {
+                            KommoInitFailureKind.Auth => "Authorization failed",
+                            KommoInitFailureKind.Network => "Temporarily unreachable",
+                            _ when authMode == "gateway" && _mikoPbxCdrService == null => "PBX Gateway is not connected",
+                            _ => "Connection failed"
+                        };
+                        Log($"[MainWindow] Kommo ({authMode}): {status}. {errorDetails}");
+                        SetKommoConnectionIssue(status);
+                    });
 
                     if (failureKind == KommoInitFailureKind.Network)
-                    {
-                        await Dispatcher.InvokeAsync(() =>
-                            Log($"[MainWindow] Kommo temporarily unreachable (network). No popup. {errorDetails}"));
                         ScheduleDeferredKommoInitRetry();
-                        return;
-                    }
-
-                    warningShownThisInit = true;
-                    await Dispatcher.InvokeAsync(() => ShowKommoIntegrationWarning(authMode, failureKind, errorDetails)).Task.ConfigureAwait(false);
                 }
 
                 try
@@ -6143,6 +6167,7 @@ namespace Softphone
                         {
                             Log("[MainWindow] Kommo integration disabled in settings — disconnecting service");
                             DisconnectAmoCrmService();
+                            SetKommoConnectionIssue(null);
                         }).Task.ConfigureAwait(false);
                         return;
                     }
@@ -6190,11 +6215,11 @@ namespace Softphone
                             var (gatewayOk, gatewayError) = await InitializeAmoCrmFromGatewayWithRetryAsync().ConfigureAwait(false);
                             if (gatewayOk)
                             {
-                                ResetKommoIntegrationWarningShown();
                                 _kommoDeferredRetryCts?.Cancel();
                                 await RefreshCachedKommoGatewayStatusAsync().ConfigureAwait(false);
                                 await Dispatcher.InvokeAsync(() =>
                                 {
+                                    SetKommoConnectionIssue(null);
                                     Log("[MainWindow] Kommo gateway initialization completed successfully");
                                     UpdateConnectionStatus();
                                 });
@@ -6206,7 +6231,7 @@ namespace Softphone
                                     Log($"[MainWindow] Kommo gateway session unavailable: {gatewayError}");
                                     DisconnectAmoCrmService();
                                 });
-                                await ShowKommoWarningIfNeededAsync("gateway",
+                                await ReportKommoFailureAsync("gateway",
                                     KommoInitHelper.ClassifyFailureMessage(gatewayError), gatewayError).ConfigureAwait(false);
                             }
                         }
@@ -6217,7 +6242,7 @@ namespace Softphone
                                 Log($"[MainWindow] Kommo gateway init error: {ex.Message}");
                                 DisconnectAmoCrmService();
                             });
-                            await ShowKommoWarningIfNeededAsync("gateway",
+                            await ReportKommoFailureAsync("gateway",
                                 KommoInitHelper.ClassifyFailure(ex), ex.Message).ConfigureAwait(false);
                         }
                         return;
@@ -6284,11 +6309,11 @@ namespace Softphone
                             var (gatewayOk, gatewayError) = await InitializeAmoCrmFromGatewayWithRetryAsync().ConfigureAwait(false);
                             if (gatewayOk)
                             {
-                                ResetKommoIntegrationWarningShown();
                                 _kommoDeferredRetryCts?.Cancel();
                                 await RefreshCachedKommoGatewayStatusAsync().ConfigureAwait(false);
                                 await Dispatcher.InvokeAsync(() =>
                                 {
+                                    SetKommoConnectionIssue(null);
                                     Log("[MainWindow] Kommo gateway initialization completed successfully");
                                     UpdateConnectionStatus();
                                 });
@@ -6300,7 +6325,7 @@ namespace Softphone
                                     Log($"[MainWindow] Kommo gateway session unavailable: {gatewayError}");
                                     DisconnectAmoCrmService();
                                 });
-                                await ShowKommoWarningIfNeededAsync("gateway",
+                                await ReportKommoFailureAsync("gateway",
                                     KommoInitHelper.ClassifyFailureMessage(gatewayError), gatewayError).ConfigureAwait(false);
                             }
                         }
@@ -6311,7 +6336,7 @@ namespace Softphone
                                 Log($"[MainWindow] Kommo gateway init error: {ex.Message}");
                                 DisconnectAmoCrmService();
                             });
-                            await ShowKommoWarningIfNeededAsync("gateway",
+                            await ReportKommoFailureAsync("gateway",
                                 KommoInitHelper.ClassifyFailure(ex), ex.Message).ConfigureAwait(false);
                         }
                         return;
@@ -6411,14 +6436,14 @@ namespace Softphone
                                 }
                                 catch (UnauthorizedAccessException ex)
                                 {
-                                    // КРИТИЧНО: Токен недействителен - показываем предупреждение пользователю
+                                    // КРИТИЧНО: Токен недействителен — обновляем статус подключения
                                     await Dispatcher.InvokeAsync(() =>
                                     {
                                         Log($"[MainWindow] OAuth token is invalid or expired: {ex.Message}");
                                         Log($"[MainWindow] Stack trace: {ex.StackTrace}");
                                         DisconnectAmoCrmService();
                                     });
-                                    await ShowKommoWarningIfNeededAsync("oauth", KommoInitFailureKind.Auth,
+                                    await ReportKommoFailureAsync("oauth", KommoInitFailureKind.Auth,
                                         "Token is invalid or expired. Please re-authorize the application.").ConfigureAwait(false);
                                 }
                                 catch (Exception ex)
@@ -6429,7 +6454,7 @@ namespace Softphone
                                         Log($"[MainWindow] Stack trace: {ex.StackTrace}");
                                         DisconnectAmoCrmService();
                                     });
-                                    await ShowKommoWarningIfNeededAsync("oauth",
+                                    await ReportKommoFailureAsync("oauth",
                                         KommoInitHelper.ClassifyFailure(ex), ex.Message).ConfigureAwait(false);
                                 }
                             }
@@ -6471,13 +6496,13 @@ namespace Softphone
                                     }
                                     catch (UnauthorizedAccessException ex)
                                     {
-                                        // КРИТИЧНО: Токен недействителен - показываем предупреждение пользователю
+                                        // КРИТИЧНО: Токен недействителен — обновляем статус подключения
                                         await Dispatcher.InvokeAsync(() =>
                                         {
                                             Log($"[MainWindow] Manual token is invalid or expired: {ex.Message}");
                                             DisconnectAmoCrmService();
                                         });
-                                        await ShowKommoWarningIfNeededAsync("manual", KommoInitFailureKind.Auth,
+                                        await ReportKommoFailureAsync("manual", KommoInitFailureKind.Auth,
                                             "Token is invalid or expired. Please check your access token in settings.").ConfigureAwait(false);
                                     }
                                     catch (Exception ex)
@@ -6488,7 +6513,7 @@ namespace Softphone
                                             Log($"[MainWindow] Stack trace: {ex.StackTrace}");
                                             DisconnectAmoCrmService();
                                         });
-                                        await ShowKommoWarningIfNeededAsync("manual",
+                                        await ReportKommoFailureAsync("manual",
                                             KommoInitHelper.ClassifyFailure(ex), ex.Message).ConfigureAwait(false);
                                     }
                                 }
@@ -6497,26 +6522,26 @@ namespace Softphone
                         
                         if (initialized)
                         {
-                            ResetKommoIntegrationWarningShown();
                             _kommoDeferredRetryCts?.Cancel();
                             // Логируем в UI потоке и обновляем статус в настройках
                             await Dispatcher.InvokeAsync(() =>
                             {
+                                SetKommoConnectionIssue(null);
                                 Log($"[MainWindow] AmoCRM service initialized for subdomain: {settings.AmoCrmSubdomain} (mode: {authMode})");
                                 Log($"[MainWindow] IsAmoCrmServiceInitialized check: {IsAmoCrmServiceInitialized()}");
                                 
                                 // Обновляем статус в окне настроек, если оно открыто
-                                var settingsWindow = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault();
+                                var settingsWindow = _settingsPane;
                                 if (settingsWindow != null)
                                 {
-                                    Log("[MainWindow] SettingsWindow found, updating status");
+                                    Log("[MainWindow] settings pane found, updating status");
                                     // Для OAuth показываем "Authorized", для Manual Token - "Connected"
                                     string statusText = authMode == "oauth" ? "Authorized" : "Connected";
                                     settingsWindow.UpdateAmoCrmStatus(statusText, true);
                                 }
                                 else
                                 {
-                                    Log("[MainWindow] SettingsWindow not found, status will be updated when window opens");
+                                    Log("[MainWindow] settings pane not found, status will be updated when window opens");
                                 }
                                 
                                 // Обновляем статусы в главном окне
@@ -6525,7 +6550,7 @@ namespace Softphone
                         }
                         else
                         {
-                            // Интеграция включена, но инициализация не удалась - показываем предупреждение
+                            // Интеграция включена, но инициализация не удалась — обновляем статус подключения
                             if (authMode == "oauth")
                             {
                                 Log("[MainWindow] OAuth initialization failed: token not found or decryption failed");
@@ -6535,7 +6560,7 @@ namespace Softphone
                                 Log("[MainWindow] Manual token initialization failed: token not found or decryption failed");
                             }
 
-                            await ShowKommoWarningIfNeededAsync(authMode, KommoInitFailureKind.Other,
+                            await ReportKommoFailureAsync(authMode, KommoInitFailureKind.Other,
                                 "Kommo credentials were not found or could not be decrypted.").ConfigureAwait(false);
                         }
                     }
@@ -6556,7 +6581,7 @@ namespace Softphone
                         Log($"[MainWindow] Stack trace: {ex.StackTrace}");
                         
                         // Обновляем статус в окне настроек, если оно открыто
-                        var settingsWindow = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault();
+                        var settingsWindow = _settingsPane;
                         if (settingsWindow != null)
                         {
                             settingsWindow.UpdateAmoCrmStatus($"Error: {ex.Message}", false);
@@ -6568,7 +6593,7 @@ namespace Softphone
                         string authMode = _amoCrmConnectionSource == "gateway"
                             ? "gateway"
                             : (settings.AmoCrmAuthMode ?? "manual");
-                        await ShowKommoWarningIfNeededAsync(authMode,
+                        await ReportKommoFailureAsync(authMode,
                             KommoInitHelper.ClassifyFailure(ex), ex.Message).ConfigureAwait(false);
                     }
                 }
@@ -6579,141 +6604,6 @@ namespace Softphone
             });
         }
         
-        private void ResetKommoIntegrationWarningShown()
-        {
-            lock (_kommoWarningLock)
-            {
-                _kommoIntegrationWarningShown = false;
-            }
-        }
-
-        /// <summary>
-        /// Показывает предупреждение о проблеме с интеграцией Kommo
-        /// </summary>
-        private void ShowKommoIntegrationWarning(string authMode, KommoInitFailureKind failureKind, string? errorDetails = null)
-        {
-            lock (_kommoWarningLock)
-            {
-                if (_kommoIntegrationWarningShown || _kommoIntegrationWarningShowing)
-                {
-                    Log("[MainWindow] Kommo integration warning skipped (already shown or showing)");
-                    return;
-                }
-                _kommoIntegrationWarningShowing = true;
-            }
-
-            try
-            {
-                if (_amoCrmConnectionSource == "gateway" && authMode != "gateway")
-                    authMode = "gateway";
-
-                string message;
-                if (authMode == "gateway")
-                {
-                    message = "Kommo via PBX Gateway failed.\n\n";
-                    message += "The gateway returned a token, but Kommo rejected API access (401 Unauthorized).\n";
-                    message += "OAuth on the gateway can succeed while API calls still fail — usually the gateway integration ";
-                    message += "(Client ID dbdc7f97-...) lacks «Access to account data» or is not fully installed in mdkb.\n\n";
-                    message += "Your Local Kommo OAuth (different integration) may still work — switch to Local in Settings → Integrations as a workaround.\n\n";
-                    message += "Admin: Kommo → Integrations → gateway app → verify permissions → Disconnect + re-Authorize in gateway admin.\n\n";
-                    if (!string.IsNullOrEmpty(errorDetails))
-                    {
-                        message += $"Error details: {errorDetails}\n\n";
-                    }
-                }
-                else if (failureKind == KommoInitFailureKind.Auth && authMode == "oauth")
-                {
-                    message = "Kommo authorization failed.\n\n";
-                    message += "Your OAuth session is invalid or expired.\n";
-                    message += "Open Settings → Integrations and authorize Kommo again.\n\n";
-                    if (!string.IsNullOrEmpty(errorDetails))
-                    {
-                        message += $"Details: {errorDetails}\n\n";
-                    }
-                    message += "Click OK to open integration settings.";
-                }
-                else if (authMode == "oauth")
-                {
-                    message = "Kommo integration is enabled, but connection failed.\n\n";
-                    message += "Please check your OAuth settings:\n";
-                    message += "• Client ID and Client Secret\n";
-                    message += "• Redirect URI\n";
-                    message += "• Subdomain\n\n";
-                    if (!string.IsNullOrEmpty(errorDetails))
-                    {
-                        message += $"Error details: {errorDetails}\n\n";
-                    }
-                    message += "Click OK to open integration settings.";
-                }
-                else if (failureKind == KommoInitFailureKind.Auth)
-                {
-                    message = "Kommo access token is invalid or expired.\n\n";
-                    message += "Update the token in Settings → Integrations.\n\n";
-                    if (!string.IsNullOrEmpty(errorDetails))
-                    {
-                        message += $"Details: {errorDetails}\n\n";
-                    }
-                    message += "Click OK to open integration settings.";
-                }
-                else
-                {
-                    message = "Kommo integration is enabled, but connection failed.\n\n";
-                    message += "Please check your Kommo settings:\n";
-                    message += "• Subdomain\n";
-                    message += "• Access Token\n\n";
-                    if (!string.IsNullOrEmpty(errorDetails))
-                    {
-                        message += $"Error details: {errorDetails}\n\n";
-                    }
-                    message += "Click OK to open integration settings.";
-                }
-                
-                var result = CustomMessageBox.Show(
-                    message,
-                    "Kommo Integration Warning",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning,
-                    this
-                );
-                
-                // Если пользователь нажал OK, открываем окно настроек на вкладке Integrations
-                if (result == MessageBoxResult.OK)
-                {
-                    // Открываем окно настроек
-                    var settingsWindow = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault();
-                    if (settingsWindow == null)
-                    {
-                        OpenSettingsWindow();
-                        settingsWindow = Application.Current?.Windows.OfType<SettingsWindow>().FirstOrDefault();
-                    }
-                    else
-                    {
-                        settingsWindow.Show();
-                    }
-                    settingsWindow.Activate();
-                    
-                    // Находим и нажимаем кнопку Integrations программно
-                    var integrationsButton = settingsWindow.FindName("IntegrationsButton") as System.Windows.Controls.Button;
-                    if (integrationsButton != null)
-                    {
-                        integrationsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"[MainWindow] Error showing Kommo integration warning: {ex.Message}");
-            }
-            finally
-            {
-                lock (_kommoWarningLock)
-                {
-                    _kommoIntegrationWarningShown = true;
-                    _kommoIntegrationWarningShowing = false;
-                }
-            }
-        }
-
         /// <summary>
         /// Отключает AmoCRM сервис
         /// </summary>
@@ -7088,22 +6978,15 @@ namespace Softphone
                 }
 
                 string jobId = submitted.Id;
+                if (call != null)
+                    _callHistoryService.RememberKommoGatewayJob(call.PhoneNumber, call.CallTime, jobId);
                 Log($"[MainWindow] Gateway Kommo: job id={jobId} for {job.PhoneNumber} session={job.SessionId ?? "none"}");
 
-                KommoProcessCallJobStatus? finalStatus = null;
                 int maxPolls = manualLeadSelectionUsed
                     ? GatewayKommoManualLeadMaxPolls
                     : 180;
-                for (int i = 0; i < maxPolls; i++)
-                {
-                    await Task.Delay(GatewayKommoManualLeadPollIntervalMs).ConfigureAwait(false);
-                    finalStatus = await _mikoPbxCdrService.GetKommoProcessCallStatusAsync(jobId).ConfigureAwait(false);
-                    if (finalStatus == null)
-                        continue;
-                    string st = finalStatus.Status?.ToLowerInvariant() ?? "";
-                    if (st is "uploaded" or "failed" or "skipped")
-                        break;
-                }
+                var finalStatus = await _mikoPbxCdrService.WaitForKommoProcessCallAsync(
+                    submitted, maxPolls, GatewayKommoManualLeadPollIntervalMs).ConfigureAwait(false);
 
                 if (finalStatus == null)
                 {
@@ -7640,7 +7523,7 @@ namespace Softphone
 
                 Dispatcher.Invoke(() =>
                 {
-                    var settingsWindow = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault();
+                    var settingsWindow = _settingsPane;
                     settingsWindow?.RefreshMikoGatewayConnectionStatus();
                 });
 

@@ -34,11 +34,14 @@ namespace Softphone
             AmoCrmService? readyClient,
             MikoPbxCdrService? gateway,
             long? browserLeadId,
-            bool resolveAutomaticLead)
+            bool resolveAutomaticLead,
+            bool lookupContact = true)
         {
             var (result, _) = await WithClientAsync(readyClient, gateway, async client =>
             {
-                var (contactName, contactId, _) = await FromClientAsync(client, phone).ConfigureAwait(false);
+                var (contactName, contactId, _) = lookupContact || resolveAutomaticLead
+                    ? await FromClientAsync(client, phone).ConfigureAwait(false)
+                    : (null, null, null);
                 if (browserLeadId is long leadId)
                 {
                     var name = await client.GetCallLeadNameAsync(leadId).ConfigureAwait(false);

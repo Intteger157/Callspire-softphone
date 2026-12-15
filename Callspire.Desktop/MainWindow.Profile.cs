@@ -104,7 +104,7 @@ namespace Softphone
         private void ProfileAudioButton_Click(object sender, RoutedEventArgs e)
         {
             CloseProfileMenu();
-            OpenSettingsWindow(showAudio: true);
+            OpenSettings(showAudio: true);
         }
 
         private async void ProfileReconnectButton_Click(object sender, RoutedEventArgs e)
@@ -167,6 +167,7 @@ namespace Softphone
             ProfileConnectionNoticeMore.Text = issues.Count == 2 ? "1 more connection status" : $"{issues.Count - 1} more connection statuses";
             ProfileConnectionNoticeMore.Visibility = issues.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             ProfileConnectionNotice.Visibility = issues.Count > 0 && ProfileMenu.Visibility != Visibility.Visible
+                && DialerWorkspace.Visibility == Visibility.Visible
                 ? Visibility.Visible : Visibility.Collapsed;
             ProfileButton.ToolTip = issues.Count > 0 ? string.Join(Environment.NewLine, issues) : "Profile and connections";
         }
@@ -224,7 +225,7 @@ namespace Softphone
                 SetProfileGatewayStatus(string.IsNullOrEmpty(url) || string.IsNullOrWhiteSpace(settings.MikoPbxExtension)
                     ? "Not configured" : "Not authorized", false);
                 if (reconnect)
-                    OpenSettingsWindow(showIntegrations: true);
+                    OpenSettings(showIntegrations: true);
                 return;
             }
 
@@ -258,7 +259,7 @@ namespace Softphone
                         _ = LoadCallerIdsAsync(settings);
                 }
                 else if (reconnect && message == "Session expired")
-                    OpenSettingsWindow(showIntegrations: true);
+                    OpenSettings(showIntegrations: true);
             }
             catch (Exception ex)
             {

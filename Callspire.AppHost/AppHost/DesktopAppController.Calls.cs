@@ -341,6 +341,7 @@ namespace Softphone.AppHost
         {
             try
             {
+                ViewModel.Statistics.RetentionDays = CallHistoryRetention.Normalize(_settings.CallHistoryRetentionDays);
                 var filter = ViewModel.Statistics.BuildFilter();
                 string mainName = ViewModel.Main.DisplayName;
                 string secName = ViewModel.Secondary.DisplayName;

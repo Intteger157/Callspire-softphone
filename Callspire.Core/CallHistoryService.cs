@@ -8,11 +8,19 @@ namespace Softphone
 {
     public class CallHistoryService
     {
-        private List<CallHistoryItem> _history;
+        public static CallHistoryService Instance { get; } = new();
 
-        public CallHistoryService()
+        private readonly object _sync = new();
+        private readonly List<CallHistoryItem> _history;
+        private int _retentionDays;
+        private DateTime _lastCleanupDate;
+        private bool _hasPendingSave;
+
+        private CallHistoryService()
         {
             _history = LoadHistory();
+            _retentionDays = CallHistoryRetention.Normalize(AppDataHelper.LoadSettingsOrNew().CallHistoryRetentionDays);
+            EnsureRetention();
         }
 
         /// <summary>
@@ -59,200 +67,221 @@ namespace Softphone
 
         public List<CallHistoryItem> GetHistory()
         {
-            return _history.OrderByDescending(x => x.CallTime).ToList();
+            lock (_sync)
+            {
+                EnsureRetention();
+                return _history.OrderByDescending(x => x.CallTime).ToList();
+            }
         }
 
         public void AddCall(CallHistoryItem call)
         {
-            _history.Add(call);
-            SaveHistory();
-            AppLog.Log($"[CallHistoryService] AddCall: PhoneNumber={call.PhoneNumber}, CallTime={call.CallTime:HH:mm:ss.fff}, Status={call.Status}, Transport={call.Transport}, IsIncoming={call.IsIncoming}");
+            lock (_sync)
+            {
+                _history.Add(call);
+                SaveHistory();
+                AppLog.Log($"[CallHistoryService] AddCall: PhoneNumber={call.PhoneNumber}, CallTime={call.CallTime:HH:mm:ss.fff}, Status={call.Status}, Transport={call.Transport}, IsIncoming={call.IsIncoming}");
+            }
         }
 
         public void UpdateCallStatus(string phoneNumber, DateTime callTime, CallStatus status, TimeSpan? duration = null, string? errorMessage = null)
         {
-            var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: true);
+            lock (_sync)
+            {
+                var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: true);
 
-            if (call != null)
-            {
-                call.Status = status;
-                if (duration.HasValue)
-                    call.Duration = duration;
-                if (errorMessage != null)
-                    call.ErrorMessage = errorMessage;
-                SaveHistory();
-            }
-            else
-            {
-                AppLog.Log($"[CallHistoryService] UpdateCallStatus: no row for {phoneNumber} near {callTime:O} (status={status})");
+                if (call != null)
+                {
+                    call.Status = status;
+                    if (duration.HasValue)
+                        call.Duration = duration;
+                    if (errorMessage != null)
+                        call.ErrorMessage = errorMessage;
+                    SaveHistory();
+                }
+                else
+                {
+                    AppLog.Log($"[CallHistoryService] UpdateCallStatus: no row for {phoneNumber} near {callTime:O} (status={status})");
+                }
             }
         }
 
-        public void UpdateCallDetails(string phoneNumber, DateTime callTime, 
-            DateTime? ringbackStartTime = null, DateTime? ringbackEndTime = null, 
-            DateTime? answerTime = null, bool wasAnswered = false, 
+        public void UpdateCallDetails(string phoneNumber, DateTime callTime,
+            DateTime? ringbackStartTime = null, DateTime? ringbackEndTime = null,
+            DateTime? answerTime = null, bool wasAnswered = false,
             CallEndedBy endedBy = CallEndedBy.Unknown,
             List<string>? technicalDetails = null, TimeSpan? duration = null, string? recordingFilePath = null,
             CallTransport? transport = null, string? sipCallId = null, string? webRtcSessionId = null,
             string? outboundCallerId = null, CallConnectionSlot? connectionSlot = null,
             int? inboundRtpPackets = null)
         {
-            var call = FindMatchingCall(phoneNumber, callTime, transport, preferInProgress: true);
-
-            if (call != null)
+            lock (_sync)
             {
-                AppLog.Log($"[CallHistoryService] UpdateCallDetails: Found call for {phoneNumber} at {callTime:HH:mm:ss.fff}, updating details...");
-                
-                if (ringbackStartTime.HasValue)
-                    call.RingbackStartTime = ringbackStartTime;
-                if (ringbackEndTime.HasValue)
-                    call.RingbackEndTime = ringbackEndTime;
-                if (answerTime.HasValue)
-                    call.AnswerTime = answerTime;
-                
-                // Обновляем WasAnswered: если передано true, всегда устанавливаем true
-                // Если передано false, НЕ перезаписываем существующее true (чтобы не потерять информацию о принятом звонке)
-                if (wasAnswered)
+                var call = FindMatchingCall(phoneNumber, callTime, transport, preferInProgress: true);
+
+                if (call != null)
                 {
-                    call.WasAnswered = true;
-                }
-                // Если wasAnswered=false, но AnswerTime установлен, значит звонок был принят
-                else if (answerTime.HasValue && !call.WasAnswered)
-                {
-                    call.WasAnswered = true;
-                }
-                    
-                if (endedBy != CallEndedBy.Unknown)
-                    call.EndedBy = endedBy;
-                if (duration.HasValue)
-                    call.Duration = duration;
-                else if (endedBy != CallEndedBy.Unknown && call.WasAnswered && !call.Duration.HasValue)
-                {
-                    var talkStart = answerTime ?? call.AnswerTime;
-                    if (talkStart.HasValue)
+                    AppLog.Log($"[CallHistoryService] UpdateCallDetails: Found call for {phoneNumber} at {callTime:HH:mm:ss.fff}, updating details...");
+
+                    if (ringbackStartTime.HasValue)
+                        call.RingbackStartTime = ringbackStartTime;
+                    if (ringbackEndTime.HasValue)
+                        call.RingbackEndTime = ringbackEndTime;
+                    if (answerTime.HasValue)
+                        call.AnswerTime = answerTime;
+
+                    // Обновляем WasAnswered: если передано true, всегда устанавливаем true
+                    // Если передано false, НЕ перезаписываем существующее true (чтобы не потерять информацию о принятом звонке)
+                    if (wasAnswered)
                     {
-                        var inferred = DateTime.Now - talkStart.Value;
-                        if (inferred.TotalSeconds >= 0)
-                            call.Duration = inferred;
+                        call.WasAnswered = true;
                     }
-                }
-                    
-                // ВАЖНО: null = не трогаем путь; "" = явно сбросить (SIP запись не создала WAV).
-                // Непустая строка = установить/обновить путь.
-                if (recordingFilePath != null)
-                {
-                    if (recordingFilePath.Length == 0)
+                    // Если wasAnswered=false, но AnswerTime установлен, значит звонок был принят
+                    else if (answerTime.HasValue && !call.WasAnswered)
                     {
-                        if (!string.IsNullOrEmpty(call.RecordingFilePath))
+                        call.WasAnswered = true;
+                    }
+
+                    if (endedBy != CallEndedBy.Unknown)
+                        call.EndedBy = endedBy;
+                    if (duration.HasValue)
+                        call.Duration = duration;
+                    else if (endedBy != CallEndedBy.Unknown && call.WasAnswered && !call.Duration.HasValue)
+                    {
+                        var talkStart = answerTime ?? call.AnswerTime;
+                        if (talkStart.HasValue)
                         {
-                            AppLog.Log($"[CallHistoryService] UpdateCallDetails: Clearing recording file path for {phoneNumber} at {callTime:HH:mm:ss.fff} (no output file).");
-                            call.RecordingFilePath = null;
+                            var inferred = DateTime.Now - talkStart.Value;
+                            if (inferred.TotalSeconds >= 0)
+                                call.Duration = inferred;
                         }
                     }
-                    else
+
+                    // ВАЖНО: null = не трогаем путь; "" = явно сбросить (SIP запись не создала WAV).
+                    // Непустая строка = установить/обновить путь.
+                    if (recordingFilePath != null)
                     {
-                        string? oldPath = call.RecordingFilePath;
-                        call.RecordingFilePath = recordingFilePath;
-                        if (oldPath != recordingFilePath)
+                        if (recordingFilePath.Length == 0)
                         {
-                            AppLog.Log($"[CallHistoryService] UpdateCallDetails: Recording file path updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {oldPath} -> {recordingFilePath}");
+                            if (!string.IsNullOrEmpty(call.RecordingFilePath))
+                            {
+                                AppLog.Log($"[CallHistoryService] UpdateCallDetails: Clearing recording file path for {phoneNumber} at {callTime:HH:mm:ss.fff} (no output file).");
+                                call.RecordingFilePath = null;
+                            }
                         }
                         else
                         {
-                            AppLog.Log($"[CallHistoryService] UpdateCallDetails: Recording file path already set for {phoneNumber} at {callTime:HH:mm:ss.fff}: {recordingFilePath}");
+                            string? oldPath = call.RecordingFilePath;
+                            call.RecordingFilePath = recordingFilePath;
+                            if (oldPath != recordingFilePath)
+                            {
+                                AppLog.Log($"[CallHistoryService] UpdateCallDetails: Recording file path updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {oldPath} -> {recordingFilePath}");
+                            }
+                            else
+                            {
+                                AppLog.Log($"[CallHistoryService] UpdateCallDetails: Recording file path already set for {phoneNumber} at {callTime:HH:mm:ss.fff}: {recordingFilePath}");
+                            }
                         }
                     }
-                }
-                
-                // Обновляем транспорт и идентификаторы, если они переданы
-                if (transport.HasValue)
-                    call.Transport = transport.Value;
-                if (!string.IsNullOrEmpty(sipCallId))
-                    call.SipCallId = sipCallId;
-                if (!string.IsNullOrEmpty(webRtcSessionId))
-                    call.WebRtcSessionId = webRtcSessionId;
-                if (!string.IsNullOrEmpty(outboundCallerId))
-                    call.OutboundCallerId = outboundCallerId;
-                if (connectionSlot.HasValue && connectionSlot.Value != CallConnectionSlot.Unknown)
-                    call.ConnectionSlot = connectionSlot.Value;
-                if (inboundRtpPackets.HasValue)
-                    call.InboundRtpPackets = inboundRtpPackets.Value;
-                
-                // Обновляем статус на основе WasAnswered, Duration и EndedBy
-                bool inProgressStatus = call.Status == CallStatus.Calling || call.Status == CallStatus.Connected;
 
-                // Завершённый разговор: SIP исходящие часто остаются в Connected ("In call…") до SendCallDetails.
-                if (endedBy != CallEndedBy.Unknown && call.WasAnswered &&
-                    (inProgressStatus || call.Status == CallStatus.Cancelled))
-                {
-                    call.Status = CallStatus.Ended;
-                }
-                // Если звонок был принят и есть длительность, статус должен быть Ended (не Cancelled или Calling)
-                else if (call.WasAnswered && call.Duration.HasValue &&
-                    (inProgressStatus || call.Status == CallStatus.Cancelled))
-                {
-                    call.Status = CallStatus.Ended;
-                }
-                // Если звонок был принят, но статус ещё in-progress — Ended (даже без Duration)
-                else if (call.WasAnswered && inProgressStatus)
-                {
-                    call.Status = CallStatus.Ended;
-                }
-                // Если звонок НЕ был принят и был завершен локальным пользователем - это отмена
-                else if (!call.WasAnswered && endedBy == CallEndedBy.LocalUser && inProgressStatus)
-                {
-                    call.Status = CallStatus.Cancelled;
-                    AppLog.Log($"[CallHistoryService] UpdateCallDetails: Call cancelled by local user (not answered), updating status to Cancelled");
-                }
-                // Если звонок НЕ был принят и был завершен удаленной стороной - это может быть Failed или Cancelled
-                else if (!call.WasAnswered && endedBy == CallEndedBy.RemoteParty && inProgressStatus)
-                {
-                    // Если есть длительность (звонок длился какое-то время), это Failed, иначе Cancelled
-                    call.Status = duration.HasValue && duration.Value.TotalSeconds > 1 ? CallStatus.Failed : CallStatus.Cancelled;
-                    AppLog.Log($"[CallHistoryService] UpdateCallDetails: Call ended by remote party (not answered), updating status to {call.Status}");
-                }
-                
-                if (technicalDetails != null && technicalDetails.Count > 0)
-                {
-                    // Добавляем только новые детали, которых еще нет в списке
-                    foreach (var detail in technicalDetails)
+                    // Обновляем транспорт и идентификаторы, если они переданы
+                    if (transport.HasValue)
+                        call.Transport = transport.Value;
+                    if (!string.IsNullOrEmpty(sipCallId))
+                        call.SipCallId = sipCallId;
+                    if (!string.IsNullOrEmpty(webRtcSessionId))
+                        call.WebRtcSessionId = webRtcSessionId;
+                    if (!string.IsNullOrEmpty(outboundCallerId))
+                        call.OutboundCallerId = outboundCallerId;
+                    if (connectionSlot.HasValue && connectionSlot.Value != CallConnectionSlot.Unknown)
+                        call.ConnectionSlot = connectionSlot.Value;
+                    if (inboundRtpPackets.HasValue)
+                        call.InboundRtpPackets = inboundRtpPackets.Value;
+
+                    // Обновляем статус на основе WasAnswered, Duration и EndedBy
+                    bool inProgressStatus = call.Status == CallStatus.Calling || call.Status == CallStatus.Connected;
+
+                    // Завершённый разговор: SIP исходящие часто остаются в Connected ("In call…") до SendCallDetails.
+                    if (endedBy != CallEndedBy.Unknown && call.WasAnswered &&
+                        (inProgressStatus || call.Status == CallStatus.Cancelled))
                     {
-                        if (!call.TechnicalDetails.Contains(detail))
+                        call.Status = CallStatus.Ended;
+                    }
+                    // Если звонок был принят и есть длительность, статус должен быть Ended (не Cancelled или Calling)
+                    else if (call.WasAnswered && call.Duration.HasValue &&
+                        (inProgressStatus || call.Status == CallStatus.Cancelled))
+                    {
+                        call.Status = CallStatus.Ended;
+                    }
+                    // Если звонок был принят, но статус ещё in-progress — Ended (даже без Duration)
+                    else if (call.WasAnswered && inProgressStatus)
+                    {
+                        call.Status = CallStatus.Ended;
+                    }
+                    // Если звонок НЕ был принят и был завершен локальным пользователем - это отмена
+                    else if (!call.WasAnswered && endedBy == CallEndedBy.LocalUser && inProgressStatus)
+                    {
+                        call.Status = CallStatus.Cancelled;
+                        AppLog.Log($"[CallHistoryService] UpdateCallDetails: Call cancelled by local user (not answered), updating status to Cancelled");
+                    }
+                    // Если звонок НЕ был принят и был завершен удаленной стороной - это может быть Failed или Cancelled
+                    else if (!call.WasAnswered && endedBy == CallEndedBy.RemoteParty && inProgressStatus)
+                    {
+                        // Если есть длительность (звонок длился какое-то время), это Failed, иначе Cancelled
+                        call.Status = duration.HasValue && duration.Value.TotalSeconds > 1 ? CallStatus.Failed : CallStatus.Cancelled;
+                        AppLog.Log($"[CallHistoryService] UpdateCallDetails: Call ended by remote party (not answered), updating status to {call.Status}");
+                    }
+
+                    if (technicalDetails != null && technicalDetails.Count > 0)
+                    {
+                        // Добавляем только новые детали, которых еще нет в списке
+                        foreach (var detail in technicalDetails)
                         {
-                            call.TechnicalDetails.Add(detail);
+                            if (!call.TechnicalDetails.Contains(detail))
+                            {
+                                call.TechnicalDetails.Add(detail);
+                            }
                         }
                     }
-                }
-                SaveHistory();
-            }
-            else
-            {
-                // Логируем, если звонок не найден, с информацией о доступных звонках для диагностики
-                var recentCalls = _history.Where(x => x.PhoneNumber == phoneNumber)
-                    .OrderByDescending(x => x.CallTime)
-                    .Take(5)
-                    .Select(x => $"{x.CallTime:HH:mm:ss.fff} (diff: {Math.Abs((x.CallTime - callTime).TotalSeconds):F1}s)")
-                    .ToList();
-                
-                AppLog.Log($"[CallHistoryService] UpdateCallDetails: Call not found for PhoneNumber={phoneNumber}, CallTime={callTime:HH:mm:ss.fff}");
-                if (recentCalls.Any())
-                {
-                    AppLog.Log($"[CallHistoryService] Recent calls for {phoneNumber}: {string.Join(", ", recentCalls)}");
+                    SaveHistory();
                 }
                 else
                 {
-                    AppLog.Log($"[CallHistoryService] No calls found in history for {phoneNumber} (total calls in history: {_history.Count})");
+                    // Логируем, если звонок не найден, с информацией о доступных звонках для диагностики
+                    var recentCalls = _history.Where(x => x.PhoneNumber == phoneNumber)
+                        .OrderByDescending(x => x.CallTime)
+                        .Take(5)
+                        .Select(x => $"{x.CallTime:HH:mm:ss.fff} (diff: {Math.Abs((x.CallTime - callTime).TotalSeconds):F1}s)")
+                        .ToList();
+
+                    AppLog.Log($"[CallHistoryService] UpdateCallDetails: Call not found for PhoneNumber={phoneNumber}, CallTime={callTime:HH:mm:ss.fff}");
+                    if (recentCalls.Any())
+                    {
+                        AppLog.Log($"[CallHistoryService] Recent calls for {phoneNumber}: {string.Join(", ", recentCalls)}");
+                    }
+                    else
+                    {
+                        AppLog.Log($"[CallHistoryService] No calls found in history for {phoneNumber} (total calls in history: {_history.Count})");
+                    }
                 }
             }
         }
 
         public CallHistoryItem? GetCall(string phoneNumber, DateTime callTime)
         {
-            return FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+            lock (_sync)
+            {
+                return FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+            }
         }
 
-        public CallHistoryItem? GetExactCall(string phoneNumber, DateTime callTime) =>
-            _history.FirstOrDefault(call => call.PhoneNumber == phoneNumber && call.CallTime == callTime);
+        public CallHistoryItem? GetExactCall(string phoneNumber, DateTime callTime)
+        {
+            lock (_sync)
+            {
+                return _history.FirstOrDefault(call => call.PhoneNumber == phoneNumber && call.CallTime == callTime);
+            }
+        }
 
         /// <summary>
         /// Resolves the history row for an AmoCRM upload job. Prefers session id when available,
@@ -261,23 +290,26 @@ namespace Softphone
         /// </summary>
         public CallHistoryItem? GetCallForAmoCrmUpload(string phoneNumber, DateTime callTime, string? sessionId = null, double maxDiffSeconds = 3)
         {
-            var candidates = _history.Where(x => x.PhoneNumber == phoneNumber).ToList();
-            if (candidates.Count == 0)
-                return null;
-
-            if (!string.IsNullOrEmpty(sessionId))
+            lock (_sync)
             {
-                var bySession = candidates.FirstOrDefault(x =>
-                    string.Equals(x.SipCallId, sessionId, StringComparison.Ordinal)
-                    || string.Equals(x.WebRtcSessionId, sessionId, StringComparison.Ordinal));
-                if (bySession != null)
-                    return bySession;
-            }
+                var candidates = _history.Where(x => x.PhoneNumber == phoneNumber).ToList();
+                if (candidates.Count == 0)
+                    return null;
 
-            return candidates
-                .Where(x => Math.Abs((x.CallTime - callTime).TotalSeconds) <= maxDiffSeconds)
-                .OrderBy(x => Math.Abs((x.CallTime - callTime).TotalSeconds))
-                .FirstOrDefault();
+                if (!string.IsNullOrEmpty(sessionId))
+                {
+                    var bySession = candidates.FirstOrDefault(x =>
+                        string.Equals(x.SipCallId, sessionId, StringComparison.Ordinal)
+                        || string.Equals(x.WebRtcSessionId, sessionId, StringComparison.Ordinal));
+                    if (bySession != null)
+                        return bySession;
+                }
+
+                return candidates
+                    .Where(x => Math.Abs((x.CallTime - callTime).TotalSeconds) <= maxDiffSeconds)
+                    .OrderBy(x => Math.Abs((x.CallTime - callTime).TotalSeconds))
+                    .FirstOrDefault();
+            }
         }
 
         /// <summary>
@@ -285,55 +317,104 @@ namespace Softphone
         /// </summary>
         public void UpdateAmoCrmLeadId(string phoneNumber, DateTime callTime, long? leadId)
         {
-            var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+            lock (_sync)
+            {
+                var call = GetExactCall(phoneNumber, callTime) ??
+                    FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
 
-            if (call != null)
-            {
-                call.AmoCrmLeadId = leadId;
-                SaveHistory();
-                AppLog.Log($"[CallHistoryService] AmoCrmLeadId updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {leadId?.ToString() ?? "null"}");
+                if (call != null)
+                {
+                    call.AmoCrmLeadId = leadId;
+                    if (call.AmoCrmSnapshot is { LeadId: not null } snapshot && snapshot.LeadId != leadId)
+                        call.AmoCrmSnapshot = snapshot with { LeadId = null, DealName = null };
+                    SaveHistory();
+                    AppLog.Log($"[CallHistoryService] AmoCrmLeadId updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {leadId?.ToString() ?? "null"}");
+                }
+                else
+                {
+                    AppLog.Log($"[CallHistoryService] UpdateAmoCrmLeadId: no row for {phoneNumber} near {callTime:O}");
+                }
             }
-            else
+        }
+
+        public bool RememberAmoCrmSnapshot(CallHistoryItem call, CallHistoryCrmSnapshot snapshot)
+        {
+            lock (_sync)
             {
-                AppLog.Log($"[CallHistoryService] UpdateAmoCrmLeadId: no row for {phoneNumber} near {callTime:O}");
+                if (!_history.Contains(call))
+                    return false;
+
+                var saved = call.AmoCrmSnapshot;
+                string? contactName = string.IsNullOrWhiteSpace(snapshot.ContactName) ? saved?.ContactName : snapshot.ContactName;
+                string? dealName = snapshot.GetDealName(call.AmoCrmLeadId);
+                if (string.IsNullOrWhiteSpace(dealName))
+                    dealName = saved?.GetDealName(call.AmoCrmLeadId);
+
+                if (contactName == null && dealName == null)
+                    return false;
+
+                var merged = new CallHistoryCrmSnapshot(contactName, snapshot.ContactId ?? saved?.ContactId,
+                    dealName == null ? null : call.AmoCrmLeadId, dealName);
+                if (merged == saved)
+                    return false;
+
+                call.AmoCrmSnapshot = merged;
+                SaveHistory();
+                return true;
             }
         }
 
         public void UpdateOutboundCallerId(string phoneNumber, DateTime callTime, string callerId)
         {
-            var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+            lock (_sync)
+            {
+                var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
 
-            if (call != null)
-            {
-                call.OutboundCallerId = callerId;
-                SaveHistory();
-                AppLog.Log($"[CallHistoryService] OutboundCallerId updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {callerId}");
-            }
-            else
-            {
-                AppLog.Log($"[CallHistoryService] UpdateOutboundCallerId: no row for {phoneNumber} near {callTime:O}");
+                if (call != null)
+                {
+                    call.OutboundCallerId = callerId;
+                    SaveHistory();
+                    AppLog.Log($"[CallHistoryService] OutboundCallerId updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {callerId}");
+                }
+                else
+                {
+                    AppLog.Log($"[CallHistoryService] UpdateOutboundCallerId: no row for {phoneNumber} near {callTime:O}");
+                }
             }
         }
 
         public void UpdateRecordingFilePath(string phoneNumber, DateTime callTime, string recordingFilePath)
         {
-            var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+            lock (_sync)
+            {
+                var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
 
-            if (call != null)
-            {
-                call.RecordingFilePath = recordingFilePath;
-                SaveHistory();
-                AppLog.Log($"[CallHistoryService] RecordingFilePath updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {recordingFilePath}");
-            }
-            else
-            {
-                AppLog.Log($"[CallHistoryService] UpdateRecordingFilePath: no row for {phoneNumber} near {callTime:O}");
+                if (call != null)
+                {
+                    call.RecordingFilePath = recordingFilePath;
+                    SaveHistory();
+                    AppLog.Log($"[CallHistoryService] RecordingFilePath updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {recordingFilePath}");
+                }
+                else
+                {
+                    AppLog.Log($"[CallHistoryService] UpdateRecordingFilePath: no row for {phoneNumber} near {callTime:O}");
+                }
             }
         }
 
-        /// <summary>
-        /// Обновляет статус загрузки записи в AmoCRM для звонка
-        /// </summary>
+        public void RememberKommoGatewayJob(string phoneNumber, DateTime callTime, string jobId)
+        {
+            lock (_sync)
+            {
+                var call = GetExactCall(phoneNumber, callTime);
+                if (call == null || call.KommoGatewayJobId == jobId)
+                    return;
+                call.KommoGatewayJobId = jobId;
+                SaveHistory();
+            }
+        }
+
+        /// <summary>Updates the recorded amoCRM upload result for this call.</summary>
         public void UpdateAmoCrmUploadStatus(
             string phoneNumber,
             DateTime callTime,
@@ -341,24 +422,28 @@ namespace Softphone
             string? reason = null,
             AmoCrmUploadedRecordingSource? uploadedRecordingSource = null)
         {
-            var call = FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+            lock (_sync)
+            {
+                var call = GetExactCall(phoneNumber, callTime) ??
+                    FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
 
-            if (call != null)
-            {
-                call.AmoCrmUploadStatus = status;
-                call.AmoCrmUploadReason = reason;
-                if (uploadedRecordingSource.HasValue)
-                    call.AmoCrmUploadedRecordingSource = uploadedRecordingSource.Value;
-                else if (status != AmoCrmUploadStatus.Uploaded)
-                    call.AmoCrmUploadedRecordingSource = AmoCrmUploadedRecordingSource.None;
-                SaveHistory();
-                AppLog.Log($"[CallHistoryService] AmoCrmUploadStatus updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {status}" +
-                    (string.IsNullOrEmpty(reason) ? "" : $" ({reason})") +
-                    (uploadedRecordingSource.HasValue ? $", recordingSource={uploadedRecordingSource.Value}" : ""));
-            }
-            else
-            {
-                AppLog.Log($"[CallHistoryService] UpdateAmoCrmUploadStatus: no row for {phoneNumber} near {callTime:O} (status={status})");
+                if (call != null)
+                {
+                    call.AmoCrmUploadStatus = status;
+                    call.AmoCrmUploadReason = reason;
+                    if (uploadedRecordingSource.HasValue)
+                        call.AmoCrmUploadedRecordingSource = uploadedRecordingSource.Value;
+                    else if (status != AmoCrmUploadStatus.Uploaded)
+                        call.AmoCrmUploadedRecordingSource = AmoCrmUploadedRecordingSource.None;
+                    SaveHistory();
+                    AppLog.Log($"[CallHistoryService] AmoCrmUploadStatus updated for {phoneNumber} at {callTime:HH:mm:ss.fff}: {status}" +
+                        (string.IsNullOrEmpty(reason) ? "" : $" ({reason})") +
+                        (uploadedRecordingSource.HasValue ? $", recordingSource={uploadedRecordingSource.Value}" : ""));
+                }
+                else
+                {
+                    AppLog.Log($"[CallHistoryService] UpdateAmoCrmUploadStatus: no row for {phoneNumber} near {callTime:O} (status={status})");
+                }
             }
         }
 
@@ -374,60 +459,63 @@ namespace Softphone
             string? sessionId = null,
             double maxDiffSeconds = 5)
         {
-            if (pbxWasAnswered != true && (pbxDurationSeconds ?? 0) <= 0)
-                return false;
-
-            var call = GetCallForAmoCrmUpload(phoneNumber, callTime, sessionId, maxDiffSeconds)
-                ?? FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
-            if (call == null)
+            lock (_sync)
             {
-                AppLog.Log($"[CallHistoryService] ApplyPbxTruthFromGateway: no row for {phoneNumber} near {callTime:O}");
-                return false;
-            }
+                if (pbxWasAnswered != true && (pbxDurationSeconds ?? 0) <= 0)
+                    return false;
 
-            bool changed = false;
-
-            if (pbxWasAnswered == true && !call.WasAnswered)
-            {
-                call.WasAnswered = true;
-                changed = true;
-            }
-
-            if (pbxDurationSeconds.HasValue && pbxDurationSeconds.Value > 0)
-            {
-                var pbxDuration = TimeSpan.FromSeconds(pbxDurationSeconds.Value);
-                if (!call.Duration.HasValue
-                    || Math.Abs(call.Duration.Value.TotalSeconds - pbxDurationSeconds.Value) > 2)
+                var call = GetCallForAmoCrmUpload(phoneNumber, callTime, sessionId, maxDiffSeconds)
+                    ?? FindMatchingCall(phoneNumber, callTime, transport: null, preferInProgress: false);
+                if (call == null)
                 {
-                    call.Duration = pbxDuration;
+                    AppLog.Log($"[CallHistoryService] ApplyPbxTruthFromGateway: no row for {phoneNumber} near {callTime:O}");
+                    return false;
+                }
+
+                bool changed = false;
+
+                if (pbxWasAnswered == true && !call.WasAnswered)
+                {
+                    call.WasAnswered = true;
                     changed = true;
                 }
-            }
 
-            if (call.WasAnswered && call.Status == CallStatus.Cancelled)
-            {
-                call.Status = CallStatus.Ended;
-                changed = true;
-            }
+                if (pbxDurationSeconds.HasValue && pbxDurationSeconds.Value > 0)
+                {
+                    var pbxDuration = TimeSpan.FromSeconds(pbxDurationSeconds.Value);
+                    if (!call.Duration.HasValue
+                        || Math.Abs(call.Duration.Value.TotalSeconds - pbxDurationSeconds.Value) > 2)
+                    {
+                        call.Duration = pbxDuration;
+                        changed = true;
+                    }
+                }
 
-            if (call.WasAnswered && !call.AnswerTime.HasValue && call.RingbackEndTime.HasValue)
-            {
-                call.AnswerTime = call.RingbackEndTime;
-                changed = true;
-            }
+                if (call.WasAnswered && call.Status == CallStatus.Cancelled)
+                {
+                    call.Status = CallStatus.Ended;
+                    changed = true;
+                }
 
-            if (changed)
-            {
-                const string detailPrefix = "PBX CDR status sync:";
-                string detail = $"{detailPrefix} answered={pbxWasAnswered}, duration={pbxDurationSeconds}s";
-                if (!call.TechnicalDetails.Any(d => d.StartsWith(detailPrefix, StringComparison.Ordinal)))
-                    call.TechnicalDetails.Add(detail);
-                SaveHistory();
-                AppLog.Log($"[CallHistoryService] ApplyPbxTruthFromGateway: updated {phoneNumber} at {callTime:HH:mm:ss.fff} " +
-                    $"(WasAnswered={call.WasAnswered}, Status={call.Status}, Duration={call.Duration})");
-            }
+                if (call.WasAnswered && !call.AnswerTime.HasValue && call.RingbackEndTime.HasValue)
+                {
+                    call.AnswerTime = call.RingbackEndTime;
+                    changed = true;
+                }
 
-            return changed;
+                if (changed)
+                {
+                    const string detailPrefix = "PBX CDR status sync:";
+                    string detail = $"{detailPrefix} answered={pbxWasAnswered}, duration={pbxDurationSeconds}s";
+                    if (!call.TechnicalDetails.Any(d => d.StartsWith(detailPrefix, StringComparison.Ordinal)))
+                        call.TechnicalDetails.Add(detail);
+                    SaveHistory();
+                    AppLog.Log($"[CallHistoryService] ApplyPbxTruthFromGateway: updated {phoneNumber} at {callTime:HH:mm:ss.fff} " +
+                        $"(WasAnswered={call.WasAnswered}, Status={call.Status}, Duration={call.Duration})");
+                }
+
+                return changed;
+            }
         }
 
         private List<CallHistoryItem> LoadHistory()
@@ -439,23 +527,14 @@ namespace Softphone
                 {
                     string json = File.ReadAllText(historyFilePath);
                     var history = JsonConvert.DeserializeObject<List<CallHistoryItem>>(json) ?? new List<CallHistoryItem>();
-                    if (RepairStaleCallingEntries(history, out int repaired))
+                    bool statusesRepaired = RepairStaleCallingEntries(history, out int repaired);
+                    bool durationsRepaired = RepairMissingTalkDuration(history, out int durationRepaired);
+                    if (statusesRepaired || durationsRepaired)
                     {
                         try
                         {
-                            string outJson = JsonConvert.SerializeObject(history, Formatting.Indented);
-                            File.WriteAllText(historyFilePath, outJson);
-                            AppLog.Log($"[CallHistoryService] Repaired {repaired} stale Calling entr(y/ies) on load");
-                        }
-                        catch { /* ignore */ }
-                    }
-                    if (RepairMissingTalkDuration(history, out int durationRepaired))
-                    {
-                        try
-                        {
-                            string outJson = JsonConvert.SerializeObject(history, Formatting.Indented);
-                            File.WriteAllText(historyFilePath, outJson);
-                            AppLog.Log($"[CallHistoryService] Repaired talk duration on {durationRepaired} entr(y/ies) on load");
+                            WriteHistory(history);
+                            AppLog.Log($"[CallHistoryService] Repaired {repaired} call statuses and {durationRepaired} durations");
                         }
                         catch { /* ignore */ }
                     }
@@ -533,65 +612,68 @@ namespace Softphone
             return repairedCount > 0;
         }
 
+        private static void WriteHistory(List<CallHistoryItem> history)
+        {
+            string path = AppDataHelper.GetCallHistoryFilePath();
+            string temporary = path + ".tmp";
+            File.WriteAllText(temporary, JsonConvert.SerializeObject(history, Formatting.Indented));
+            File.Move(temporary, path, overwrite: true);
+        }
+
         private void SaveHistory()
         {
+            var today = DateTime.Today;
+            RemoveExpiredCalls(today);
             try
             {
-                string json = JsonConvert.SerializeObject(_history, Formatting.Indented);
-                string historyFilePath = AppDataHelper.GetCallHistoryFilePath();
-                File.WriteAllText(historyFilePath, json);
+                WriteHistory(_history);
+                _lastCleanupDate = today;
             }
-            catch
+            catch (Exception ex)
             {
-                // Игнорируем ошибки сохранения
+                _lastCleanupDate = default;
+                _hasPendingSave = true;
+                AppLog.Log($"[CallHistoryService] History save failed: {ex.Message}");
+                return;
             }
+            _hasPendingSave = false;
         }
 
         public void ClearHistory()
         {
-            _history.Clear();
-            SaveHistory();
+            lock (_sync)
+            {
+                _history.Clear();
+                SaveHistory();
+            }
         }
 
-        /// <summary>
-        /// Удаляет записи истории старше указанного количества дней.
-        /// Возвращает количество удалённых записей.
-        /// </summary>
-        public int CleanupOldHistory(int retentionDays)
+        public void SetRetentionDays(int days)
         {
-            try
+            lock (_sync)
             {
-                if (retentionDays <= 0)
-                {
-                    return 0;
-                }
-
-                DateTime cutoff = DateTime.Now.AddDays(-retentionDays);
-                int beforeCount = _history.Count;
-
-                _history = _history
-                    .Where(c => c.CallTime >= cutoff)
-                    .ToList();
-
-                int removed = beforeCount - _history.Count;
-
-                if (removed > 0)
-                {
-                    SaveHistory();
-                    AppLog.Log($"[CallHistoryService] CleanupOldHistory: removed {removed} call(s) older than {retentionDays} days");
-                }
-                else
-                {
-                    AppLog.Log($"[CallHistoryService] CleanupOldHistory: no calls older than {retentionDays} days found");
-                }
-
-                return removed;
+                _retentionDays = CallHistoryRetention.Normalize(days);
+                _lastCleanupDate = default;
+                EnsureRetention();
             }
-            catch (Exception ex)
-            {
-                AppLog.Log($"[CallHistoryService] CleanupOldHistory error: {ex.Message}");
-                return 0;
-            }
+        }
+
+        private void EnsureRetention()
+        {
+            var today = DateTime.Today;
+            if (_lastCleanupDate == today) return;
+
+            if (RemoveExpiredCalls(today) || _hasPendingSave)
+                SaveHistory();
+            else
+                _lastCleanupDate = today;
+        }
+
+        private bool RemoveExpiredCalls(DateTime today)
+        {
+            var cutoff = CallHistoryRetention.GetStartDate(today, _retentionDays);
+            return _history.RemoveAll(call => call.CallTime < cutoff &&
+                call.Status is not (CallStatus.Calling or CallStatus.Connected)) > 0;
         }
     }
 }

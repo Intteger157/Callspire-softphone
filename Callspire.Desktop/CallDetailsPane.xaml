@@ -164,6 +164,18 @@
                         <StackPanel>
                             <ToggleButton IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                                           AutomationProperties.Name="Diagnostics">
+                                <ToggleButton.FocusVisualStyle>
+                                    <Style TargetType="Control">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Control">
+                                                    <Border CornerRadius="6" BorderThickness="1"
+                                                            BorderBrush="{DynamicResource AccentTextBrush}"/>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ToggleButton.FocusVisualStyle>
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
                                         <Border x:Name="HeaderSurface" Background="Transparent" CornerRadius="6" Padding="4,6">
@@ -181,9 +193,6 @@
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="HeaderSurface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
                                             </Trigger>
-                                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="HeaderSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
-                                            </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
@@ -200,14 +209,13 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Border x:Name="DetailsFrame" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource BorderBrush}"
-            Background="{DynamicResource BackgroundMediumBrush}">
-        <Grid x:Name="DetailsLayout" MaxWidth="580" Margin="24,22,24,16">
+    <Border x:Name="DetailsFrame" Style="{StaticResource InsetPanelStyle}" Margin="0,14,16,16" Padding="18,12,10,8">
+        <Grid x:Name="DetailsLayout" MaxWidth="580">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <DockPanel LastChildFill="True" Margin="0,0,0,12">
+            <DockPanel LastChildFill="True" Margin="0,0,8,12">
                 <Button x:Name="BackButton" DockPanel.Dock="Left" Visibility="Collapsed" Content="‹  Call history"
                         Style="{StaticResource DetailIconButton}" Margin="0,0,12,0" Click="Dismiss_Click"/>
                 <Button x:Name="DismissButton" DockPanel.Dock="Right" Style="{StaticResource DetailIconButton}"
@@ -217,8 +225,8 @@
                 <TextBlock Text="Call Details" VerticalAlignment="Center" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
             </DockPanel>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel>
+            <ScrollViewer Grid.Row="1" Style="{StaticResource InsetPanelScrollStyle}">
+                <StackPanel Margin="0,0,8,0">
                     <DockPanel LastChildFill="True">
                         <Button x:Name="CopyNumberInline" DockPanel.Dock="Right" Style="{StaticResource DetailIconButton}"
                                 AutomationProperties.Name="Copy number" ToolTip="Copy number" Click="CopyPhoneNumberButton_Click">
@@ -354,7 +362,8 @@
                                                 <TextBlock x:Name="AmoCrmLeadTextBlock" FontWeight="SemiBold" VerticalAlignment="Center"
                                                            TextWrapping="Wrap" Margin="0,3,0,2"/>
                                             </DockPanel>
-                                            <TextBlock x:Name="CrmUploadExplanation" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="CrmUploadExplanation" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"
+                                                       AutomationProperties.LiveSetting="Polite"/>
                                             <Button x:Name="UploadCallResultButton" Visibility="Collapsed" Content="Retry upload"
                                                     HorizontalAlignment="Left" Style="{StaticResource DetailButton}" Margin="0,5,0,0" Click="UploadCallResultButton_Click"/>
                                         </StackPanel>

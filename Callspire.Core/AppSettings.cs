@@ -126,6 +126,7 @@ namespace Softphone
         // NOTE: Secondary connection is SIP-only; TURN/ICE does not apply there.
         
         // Call recording settings
+        public int CallHistoryRetentionDays { get; set; } = CallHistoryRetention.DefaultDays;
         public bool EnableCallRecording { get; set; } = false; // Включить запись звонков
         
         // GitHub update settings

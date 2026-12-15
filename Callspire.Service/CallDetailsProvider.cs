@@ -33,7 +33,7 @@ namespace Softphone.Service
                 var call = Resolve(p);
                 if (!_controller.CanRetryKommo) throw new IpcException("Kommo is not available", "kommo_unavailable");
                 var (ok, error) = await _controller.RetryKommoForCallAsync(call).ConfigureAwait(false);
-                return new { ok, error, details = Build(_controller.FindHistoryItem(call.PhoneNumber, call.CallTime) ?? call) };
+                return new { ok, error, details = Build(_controller.History.GetExactCall(call.PhoneNumber, call.CallTime) ?? call) };
             });
 
             // Local Kommo client, or the PBX Gateway Kommo session when recordings are uploaded by the gateway.
@@ -52,7 +52,14 @@ namespace Softphone.Service
         {
             var key = p.HasValue ? IpcJson.Deserialize<HistoryKeyParams>(p.Value) : null;
             if (key == null) throw new IpcException("phoneNumber/callTime are required", "bad_request");
-            return _controller.FindHistoryItem(key.PhoneNumber, key.CallTime)
+            CallHistoryItem? call;
+            if (key.CallTimeTicks == null)
+                call = _controller.FindHistoryItem(key.PhoneNumber, key.CallTime);
+            else if (long.TryParse(key.CallTimeTicks, out long ticks) && ticks >= 0 && ticks <= DateTime.MaxValue.Ticks)
+                call = _controller.History.GetExactCall(key.PhoneNumber, new DateTime(ticks));
+            else
+                call = null;
+            return call
                 ?? throw new IpcException("Call not found in history", "not_found");
         }
 
@@ -94,7 +101,8 @@ namespace Softphone.Service
                 KommoUploadReason = call.AmoCrmUploadReason,
                 KommoLeadId = call.AmoCrmLeadId,
                 KommoSubdomain = s.AmoCrmSubdomain,
-                CanRetryKommo = s.EnableAmoCrmIntegration && _controller.CanRetryKommo,
+                CanRetryKommo = _controller.CanRetryKommo && call.AmoCrmUploadStatus != AmoCrmUploadStatus.Uploaded &&
+                    call.Status is not (CallStatus.Calling or CallStatus.Connected),
             };
         }
 

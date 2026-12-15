@@ -158,6 +158,7 @@ namespace Softphone.AppHost
             if (gw == null) return (false, "PBX Gateway not configured");
             var request = new KommoProcessCallRetryRequest
             {
+                JobId = call.KommoGatewayJobId,
                 Phone = call.PhoneNumber,
                 CallTime = CallWindowHelpers.FormatCallTimeUtcIso(call.CallTime),
                 SessionId = call.Transport == CallTransport.WebRtc ? call.WebRtcSessionId : call.SipCallId,
@@ -173,9 +174,11 @@ namespace Softphone.AppHost
             };
             var (job, error) = await gw.RetryKommoProcessCallAsync(request).ConfigureAwait(false);
             if (job == null || string.IsNullOrWhiteSpace(job.Id)) return (false, error ?? "submit failed");
-            var final = await PollKommoJobAsync(gw, job.Id, KommoMaxPolls).ConfigureAwait(false);
+            History.RememberKommoGatewayJob(call.PhoneNumber, call.CallTime, job.Id);
+            var final = await gw.WaitForKommoProcessCallAsync(job, KommoMaxPolls, KommoPollIntervalMs).ConfigureAwait(false);
             ApplyKommoJobResult(call.PhoneNumber, call.CallTime, request.SessionId, final);
-            return (final != null && MapGatewayJobStatus(final.Status) == AmoCrmUploadStatus.Uploaded, final?.Reason);
+            return (final != null && MapGatewayJobStatus(final.Status) == AmoCrmUploadStatus.Uploaded,
+                final == null ? "PBX Gateway has not returned a final status. Resubmit to check the existing job." : final.Reason);
         }
 
         private async Task ProcessKommoJobAsync(KommoJob job)
@@ -280,7 +283,10 @@ namespace Softphone.AppHost
                     return;
                 }
 
-                var final = await PollKommoJobAsync(gw, submitted.Id, manualLeadUsed ? KommoManualLeadMaxPolls : KommoMaxPolls).ConfigureAwait(false);
+                if (call != null)
+                    History.RememberKommoGatewayJob(call.PhoneNumber, call.CallTime, submitted.Id);
+                var final = await gw.WaitForKommoProcessCallAsync(submitted,
+                    manualLeadUsed ? KommoManualLeadMaxPolls : KommoMaxPolls, KommoPollIntervalMs).ConfigureAwait(false);
                 if (final == null)
                 {
                     Log("[Kommo] status polling timed out");
@@ -300,20 +306,6 @@ namespace Softphone.AppHost
                 Log($"[Kommo] error: {ex.Message}");
                 _kommoProcessed.TryRemove(job.DedupKey, out _);
             }
-        }
-
-        private static async Task<KommoProcessCallJobStatus?> PollKommoJobAsync(MikoPbxCdrService gw, string jobId, int maxPolls)
-        {
-            KommoProcessCallJobStatus? status = null;
-            for (int i = 0; i < maxPolls; i++)
-            {
-                await Task.Delay(KommoPollIntervalMs).ConfigureAwait(false);
-                status = await gw.GetKommoProcessCallStatusAsync(jobId).ConfigureAwait(false);
-                if (status == null) continue;
-                string st = status.Status?.ToLowerInvariant() ?? "";
-                if (st is "uploaded" or "failed" or "skipped") break;
-            }
-            return status;
         }
 
         private void ApplyKommoJobResult(string phoneNumber, DateTime callTime, string? sessionId, KommoProcessCallJobStatus? final)

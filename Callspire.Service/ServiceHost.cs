@@ -186,13 +186,20 @@ namespace Softphone.Service
                     if (p.Value.TryGetProperty("periodIndex", out var pi) && pi.ValueKind == JsonValueKind.Number) st.PeriodIndex = pi.GetInt32();
                     if (p.Value.TryGetProperty("connectionIndex", out var ci) && ci.ValueKind == JsonValueKind.Number) st.ConnectionIndex = ci.GetInt32();
                     if (p.Value.TryGetProperty("directionIndex", out var di) && di.ValueKind == JsonValueKind.Number) st.DirectionIndex = di.GetInt32();
-                    if (p.Value.TryGetProperty("customFrom", out var cf)) st.CustomFrom = cf.ValueKind == JsonValueKind.String ? cf.GetDateTime() : null;
-                    if (p.Value.TryGetProperty("customTo", out var ct)) st.CustomTo = ct.ValueKind == JsonValueKind.String ? ct.GetDateTime() : null;
+                    if (p.Value.TryGetProperty("customFrom", out var cf)) st.CustomFrom = LocalStatisticsDate(cf);
+                    if (p.Value.TryGetProperty("customTo", out var ct)) st.CustomTo = LocalStatisticsDate(ct);
                 }
                 _controller.RefreshStatistics();
                 return null;
             }));
             _ipc.Register("exportStatisticsCsv", p => new { path = _controller.ExportStatisticsCsv(Str(p, "targetPath")) });
+
+            static DateTime? LocalStatisticsDate(JsonElement value)
+            {
+                if (value.ValueKind != JsonValueKind.String) return null;
+                var date = value.GetDateTime();
+                return (date.Kind == DateTimeKind.Utc ? date.ToLocalTime() : date).Date;
+            }
 
             // ── protocol / system ──
             _ipc.Register("handleProtocolUrl", p =>

@@ -158,9 +158,14 @@ struct CallDetailsView: View {
             }
             DetailRow("Upload") {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(uploadStatusText).foregroundStyle(uploadColor)
-                    if let reason = d.kommoUploadReason, !reason.isEmpty {
+                    Text(retryBusy ? "Sending to amoCRM…" : uploadStatusText)
+                        .foregroundStyle(retryBusy ? Color.secondary : uploadColor)
+                    if !retryBusy, let reason = retryMessage ?? d.kommoUploadReason, !reason.isEmpty {
                         Text(reason).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if d.kommoGatewayUpload && (d.canRetryKommo || retryBusy) {
+                        retryButton(d.kommoUploadStatus == "Failed" || d.kommoUploadStatus == "Cancelled" ? "Resubmit job" : "Send to amoCRM")
+                            .padding(.top, 5)
                     }
                 }
             }
@@ -170,22 +175,40 @@ struct CallDetailsView: View {
         }
     }
 
-    /// Gateway status strings carry an emoji prefix; colour carries that meaning here instead.
     private var uploadStatusText: String {
-        let s = d.kommoUploadStatus.trimmingCharacters(in: .whitespaces)
-        guard !s.isEmpty else { return "—" }
-        for prefix in ["✅", "❌", "⚠️", "⏳"] where s.hasPrefix(prefix) {
-            return String(s.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+        switch d.kommoUploadStatus {
+        case "Uploaded": return d.kommoUploadedRecordingSource == nil ? "Call added to amoCRM" : "Recording uploaded"
+        case "Failed": return "Upload failed"
+        case "Cancelled": return "Upload cancelled"
+        default: return "Not uploaded"
         }
-        return s
     }
 
     private var uploadColor: Color {
-        let s = d.kommoUploadStatus
-        if s.hasPrefix("✅") { return .green }
-        if s.hasPrefix("❌") { return .red }
-        if s.hasPrefix("⚠️") { return .orange }
-        return .primary
+        switch d.kommoUploadStatus {
+        case "Uploaded": return .green
+        case "Failed": return .red
+        case "Cancelled": return .orange
+        default: return .secondary
+        }
+    }
+
+    private func retryButton(_ caption: String) -> some View {
+        Button {
+            retryBusy = true
+            retryMessage = nil
+            Task {
+                retryMessage = await state.retryKommo(d)
+                retryBusy = false
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if retryBusy { ProgressView().controlSize(.small) }
+                Text(retryBusy ? "Sending…" : caption)
+            }
+        }
+        .buttonStyle(.bordered)
+        .disabled(retryBusy)
     }
 
     private var sendToCrm: some View {
@@ -209,29 +232,12 @@ struct CallDetailsView: View {
 
                 Spacer(minLength: 12)
 
-                if d.canRetryKommo {
-                    Button {
-                        retryBusy = true; retryMessage = nil
-                        Task {
-                            let err = await state.retryKommo(d)
-                            retryMessage = err ?? (d.kommoGatewayUpload ? "Queued on PBX Gateway" : "Uploaded")
-                            retryBusy = false
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if retryBusy { ProgressView().controlSize(.small) }
-                            Text(d.kommoGatewayUpload ? "Retry via Gateway" : "Retry upload")
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(retryBusy)
+                if d.canRetryKommo || retryBusy {
+                    retryButton(d.kommoUploadStatus == "NotUploaded" ? "Send to amoCRM" : "Retry upload")
                 }
             }
             if let playError {
                 Text(playError).font(.caption).foregroundStyle(.red)
-            }
-            if let retryMessage {
-                Text(retryMessage).font(.caption).foregroundStyle(.secondary)
             }
         }
     }

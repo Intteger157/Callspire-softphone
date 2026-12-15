@@ -4,6 +4,7 @@
 		<!-- Windows WPF desktop. macOS is Callspire.Mac (SwiftUI) + Callspire.Service (sidecar). -->
 		<TargetFramework>net10.0-windows10.0.17763</TargetFramework>
 		<UseWPF>true</UseWPF>
+		<UseWindowsForms>true</UseWindowsForms>
 		<OutputType>WinExe</OutputType>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>

@@ -232,7 +232,7 @@ namespace Softphone
 
                         _callItem.AmoCrmUploadStatus = AmoCrmUploadStatus.Cancelled;
                         _callItem.AmoCrmUploadReason = "User cancelled lead selection";
-                        var callHistoryService = new CallHistoryService();
+                        var callHistoryService = CallHistoryService.Instance;
                         callHistoryService.UpdateAmoCrmUploadStatus(_callItem.PhoneNumber, _callItem.CallTime, AmoCrmUploadStatus.Cancelled, "User cancelled lead selection");
                         UpdateAmoCrmUploadStatusDisplay();
 
@@ -276,7 +276,7 @@ namespace Softphone
 
                 if (success)
                 {
-                    var callHistoryService = new CallHistoryService();
+                    var callHistoryService = CallHistoryService.Instance;
                     if (attachToContact)
                     {
                         CustomMessageBox.Show(
@@ -286,7 +286,6 @@ namespace Softphone
                             MessageBoxImage.Information,
                             msgOwner);
 
-                        _callItem.AmoCrmLeadId = null;
                         callHistoryService.UpdateAmoCrmLeadId(_callItem.PhoneNumber, _callItem.CallTime, null);
                         AmoCrmLeadTextBlock.Text = "Contact";
                         OpenAmoCrmLeadButton.Visibility = Visibility.Collapsed;
@@ -302,7 +301,7 @@ namespace Softphone
                             MessageBoxImage.Information,
                             msgOwner);
 
-                        _callItem.AmoCrmLeadId = selectedLeadId;
+                        callHistoryService.UpdateAmoCrmLeadId(_callItem.PhoneNumber, _callItem.CallTime, selectedLeadId);
                         AmoCrmLeadTextBlock.Text = $"Lead #{selectedLeadId.Value}";
                         OpenAmoCrmLeadButton.Visibility = Visibility.Visible;
                         OpenAmoCrmContactButton.Visibility = Visibility.Collapsed;
@@ -324,7 +323,7 @@ namespace Softphone
 
                     _callItem.AmoCrmUploadStatus = AmoCrmUploadStatus.Failed;
                     _callItem.AmoCrmUploadReason = "Manual missed-call note failed";
-                    var callHistoryService = new CallHistoryService();
+                    var callHistoryService = CallHistoryService.Instance;
                     callHistoryService.UpdateAmoCrmUploadStatus(_callItem.PhoneNumber, _callItem.CallTime, AmoCrmUploadStatus.Failed, "Manual missed-call note failed");
                     UpdateAmoCrmUploadStatusDisplay();
                 }
@@ -358,7 +357,7 @@ namespace Softphone
             }
 
             bool wasAnswered = _callItem.WasAnswered;
-            var chs = new CallHistoryService();
+            var chs = CallHistoryService.Instance;
 
             bool uploadOk;
             if (attachToContact)
@@ -395,7 +394,6 @@ namespace Softphone
                         MessageBoxImage.Information,
                         msgOwner);
 
-                    _callItem.AmoCrmLeadId = null;
                     chs.UpdateAmoCrmLeadId(_callItem.PhoneNumber, _callItem.CallTime, null);
                     AmoCrmLeadTextBlock.Text = "Contact";
                     OpenAmoCrmLeadButton.Visibility = Visibility.Collapsed;
@@ -411,7 +409,7 @@ namespace Softphone
                         MessageBoxImage.Information,
                         msgOwner);
 
-                    _callItem.AmoCrmLeadId = selectedLeadId;
+                    chs.UpdateAmoCrmLeadId(_callItem.PhoneNumber, _callItem.CallTime, selectedLeadId);
                     AmoCrmLeadTextBlock.Text = $"Lead #{selectedLeadId.Value}";
                     OpenAmoCrmLeadButton.Visibility = Visibility.Visible;
                     OpenAmoCrmContactButton.Visibility = Visibility.Collapsed;
@@ -454,7 +452,7 @@ namespace Softphone
 
         private async void OpenAmoCrmContactButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_amoCrmContactId is long contact)
+            if (AmoCrmContactId is long contact)
                 await OpenAmoCrmEntityAsync("contacts", contact);
         }
 
@@ -492,10 +490,7 @@ namespace Softphone
             }
         }
 
-        private async Task<bool> ManualUploadViaGatewayKommoAsync(
-            MikoPbxCdrService pbxGateway,
-            long? selectedLeadId,
-            Window? msgOwner)
+        private async Task ManualUploadViaGatewayKommoAsync(MikoPbxCdrService pbxGateway, long? selectedLeadId)
         {
             bool isIncoming = _callItem.IsIncoming;
             bool wasAnswered = _callItem.WasAnswered || _callItem.AnswerTime.HasValue;
@@ -512,8 +507,10 @@ namespace Softphone
 
             var request = new KommoProcessCallRetryRequest
             {
+                JobId = _callItem.KommoGatewayJobId,
                 Phone = _callItem.PhoneNumber,
                 CallTime = CallWindowHelpers.FormatCallTimeUtcIso(_callItem.CallTime),
+                SessionId = _callItem.Transport == CallTransport.WebRtc ? _callItem.WebRtcSessionId : _callItem.SipCallId,
                 IsIncoming = isIncoming,
                 DurationSeconds = durationSeconds,
                 WasAnswered = wasAnswered,
@@ -530,48 +527,25 @@ namespace Softphone
             var (job, error) = await pbxGateway.RetryKommoProcessCallAsync(request).ConfigureAwait(true);
             if (job == null || string.IsNullOrWhiteSpace(job.Id))
             {
-                CustomMessageBox.Show(
-                    $"Gateway Kommo upload failed.\n\n{error ?? "Unknown error"}",
-                    "Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error,
-                    msgOwner);
-                _callItem.AmoCrmUploadStatus = AmoCrmUploadStatus.Failed;
-                _callItem.AmoCrmUploadReason = error;
-                new CallHistoryService().UpdateAmoCrmUploadStatus(
-                    _callItem.PhoneNumber, _callItem.CallTime, AmoCrmUploadStatus.Failed, error);
-                return false;
+                _retryFeedback = error ?? "PBX Gateway did not confirm the submission. Try again.";
+                return;
             }
 
-            KommoProcessCallJobStatus? finalStatus = null;
-            for (int i = 0; i < 90; i++)
-            {
-                await Task.Delay(2000).ConfigureAwait(true);
-                finalStatus = await pbxGateway.GetKommoProcessCallStatusAsync(job.Id).ConfigureAwait(true);
-                if (finalStatus == null)
-                    continue;
-                string st = finalStatus.Status?.ToLowerInvariant() ?? "";
-                if (st is "uploaded" or "failed" or "skipped")
-                    break;
-            }
+            var chs = CallHistoryService.Instance;
+            chs.RememberKommoGatewayJob(_key.Phone, _key.Started, job.Id);
+            var finalStatus = await pbxGateway.WaitForKommoProcessCallAsync(job, maxPolls: 90, intervalMs: 2000).ConfigureAwait(true);
 
             if (finalStatus == null)
             {
-                CustomMessageBox.Show(
-                    "Gateway Kommo upload timed out waiting for status.",
-                    "Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning,
-                    msgOwner);
-                return false;
+                _retryFeedback = "PBX Gateway has not returned a final status. Resubmit to check the existing job.";
+                return;
             }
 
-            var uploadStatus = (finalStatus.Status ?? "").ToLowerInvariant() switch
-            {
-                "uploaded" => AmoCrmUploadStatus.Uploaded,
-                "failed" => AmoCrmUploadStatus.Failed,
-                _ => AmoCrmUploadStatus.NotUploaded,
-            };
+            if (chs.GetExactCall(_key.Phone, _key.Started) == null)
+                return;
+
+            var uploadStatus = finalStatus.Status.Equals("uploaded", StringComparison.OrdinalIgnoreCase)
+                ? AmoCrmUploadStatus.Uploaded : AmoCrmUploadStatus.Failed;
 
             AmoCrmUploadedRecordingSource? source = null;
             if (!string.IsNullOrEmpty(finalStatus.UploadSource))
@@ -583,19 +557,11 @@ namespace Softphone
                     source = AmoCrmUploadedRecordingSource.Local;
             }
 
-            _callItem.AmoCrmUploadStatus = uploadStatus;
-            _callItem.AmoCrmUploadReason = finalStatus.Reason;
-            if (source.HasValue)
-                _callItem.AmoCrmUploadedRecordingSource = source.Value;
-            if (finalStatus.LeadId.HasValue)
-                _callItem.AmoCrmLeadId = finalStatus.LeadId;
-
-            var chs = new CallHistoryService();
             chs.UpdateAmoCrmUploadStatus(
                 _callItem.PhoneNumber,
                 _callItem.CallTime,
                 uploadStatus,
-                finalStatus.Reason,
+                finalStatus.Reason ?? (uploadStatus == AmoCrmUploadStatus.Failed ? "amoCRM did not accept the upload." : null),
                 source);
             if (finalStatus.LeadId.HasValue)
                 chs.UpdateAmoCrmLeadId(_callItem.PhoneNumber, _callItem.CallTime, finalStatus.LeadId);
@@ -616,24 +582,6 @@ namespace Softphone
                 RefreshCallStatusDisplay();
             }
 
-            if (uploadStatus == AmoCrmUploadStatus.Uploaded)
-            {
-                CustomMessageBox.Show(
-                    "Call was processed via PBX Gateway Kommo.",
-                    "Success",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information,
-                    msgOwner);
-                return true;
-            }
-
-            CustomMessageBox.Show(
-                $"Gateway Kommo upload failed.\n\n{finalStatus.Reason ?? finalStatus.Status}",
-                "Failed",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error,
-                msgOwner);
-            return false;
         }
 
     }

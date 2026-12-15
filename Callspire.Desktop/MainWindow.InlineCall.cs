@@ -70,6 +70,8 @@ namespace Softphone
         internal void FocusInlineCall()
         {
             ShowView(DialerView);
+            if (!IsVisible)
+                Show();
             if (WindowState == WindowState.Minimized)
                 WindowState = WindowState.Normal;
             Activate();

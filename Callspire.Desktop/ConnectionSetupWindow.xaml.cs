@@ -12,21 +12,30 @@ namespace Softphone
     public partial class ConnectionSetupWindow : Window
     {
         private readonly MainWindow _host;
+        private readonly bool _fromSettings;
         private bool _busy;
         private bool _completed;
 
         internal bool OpenManualSettings { get; private set; }
 
-        internal ConnectionSetupWindow(MainWindow host, string? initialLink)
+        internal ConnectionSetupWindow(MainWindow host, string? initialLink, bool fromSettings)
         {
             _host = host;
+            _fromSettings = fromSettings;
             InitializeComponent();
+            ProvisionTarget.Visibility = fromSettings ? Visibility.Visible : Visibility.Collapsed;
+            ProvisionBackButton.Visibility = fromSettings || initialLink != null ? Visibility.Collapsed : Visibility.Visible;
             Owner = host;
             NativeWindowAppearanceManager.Attach(this);
+            if (fromSettings || initialLink != null)
+                ShowProvisionForm();
+
             ContentRendered += (_, _) =>
             {
                 if (initialLink != null)
                     AcceptProvisionLink(initialLink);
+                else if (fromSettings)
+                    ProvisionLinkInput.Focus();
                 else
                     ManualSetupButton.Focus();
             };
@@ -38,7 +47,8 @@ namespace Softphone
 
             ShowProvisionForm();
             ProvisionLinkInput.Text = link;
-            _ = SubmitProvisionLinkAsync();
+            if (!_fromSettings)
+                _ = SubmitProvisionLinkAsync();
         }
 
         private void ManualSetup_Click(object sender, RoutedEventArgs e)
@@ -110,8 +120,10 @@ namespace Softphone
                 return;
             }
 
+            var slot = _fromSettings && ProvisionTargetPicker.SelectedIndex == 1
+                ? CallConnectionSlot.Secondary : CallConnectionSlot.Main;
             SetBusy(true);
-            var result = await ProvisionRedeemService.RedeemAsync(tokenId, proxy).ConfigureAwait(false);
+            var result = await ProvisionRedeemService.RedeemAsync(tokenId, proxy, slot).ConfigureAwait(false);
             await Dispatcher.InvokeAsync(() => ShowProvisionResult(result));
         }
 
@@ -131,7 +143,9 @@ namespace Softphone
             SetupIcon.Symbol = Symbol.CheckmarkCircle;
             SetupIcon.SetResourceReference(FluentIcons.Wpf.SymbolIcon.ForegroundProperty, "CallStatusGreenBrush");
             SetupIconSurface.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "BackgroundLightBrush");
-            SetupTitle.Text = "Connection settings saved";
+            SetupTitle.Text = _fromSettings
+                ? (result.ConnectionSlot == CallConnectionSlot.Secondary ? "Additional line settings saved" : "Primary line settings saved")
+                : "Connection settings saved";
             SetupDescription.Text = result.UserMessage ?? "Callspire saved the connection settings.";
             DoneButton.Visibility = Visibility.Visible;
             DoneButton.Focus();
@@ -142,6 +156,7 @@ namespace Softphone
         {
             _busy = busy;
             ProvisionLinkInput.IsReadOnly = busy;
+            ProvisionTargetPicker.IsEnabled = !busy;
             ProvisionActions.IsEnabled = !busy;
             SetupCloseButton.IsEnabled = !busy;
             ProvisionProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

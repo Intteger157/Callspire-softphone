@@ -13,7 +13,8 @@ namespace Softphone
         Today,
         Yesterday,
         Last3Days,
-        Custom
+        Custom,
+        RetainedHistory
     }
 
     public enum CallStatisticsScope
@@ -54,7 +55,8 @@ namespace Softphone
 
     public sealed class CallStatisticsFilter
     {
-        public CallStatisticsPeriod Period { get; init; } = CallStatisticsPeriod.Last7Days;
+        public CallStatisticsPeriod Period { get; init; } = CallStatisticsPeriod.RetainedHistory;
+        public int RetentionDays { get; init; } = CallHistoryRetention.DefaultDays;
         public CallStatisticsScope Scope { get; init; } = CallStatisticsScope.All;
         public CallStatisticsDirection Direction { get; init; } = CallStatisticsDirection.All;
         public DateTime? CustomFrom { get; init; }
@@ -68,6 +70,7 @@ namespace Softphone
         public int Unsuccessful { get; init; }
         public int Incoming { get; init; }
         public int Outgoing { get; init; }
+        public int AnsweredOutgoing { get; init; }
         public int Missed { get; init; }
         public int Failed { get; init; }
         public int Cancelled { get; init; }
@@ -86,7 +89,7 @@ namespace Softphone
             RingTimeSampleCount > 0 ? TimeSpan.FromTicks(TotalRingTime.Ticks / RingTimeSampleCount) : TimeSpan.Zero;
 
         public double ContactRatePercent =>
-            Outgoing > 0 ? Math.Round(100.0 * Successful / Outgoing, 1) : 0;
+            Outgoing > 0 ? Math.Round(100.0 * AnsweredOutgoing / Outgoing, 1) : 0;
     }
 
     public sealed class CallDayBucket
@@ -168,19 +171,19 @@ namespace Softphone
 
     public static class CallStatisticsService
     {
-        public const int RetentionDays = 7;
         private const int TopNumbersLimit = 10;
 
         public static (DateTime FromInclusive, DateTime ToExclusive) ResolvePeriodRange(
             CallStatisticsPeriod period,
             DateTime? customFrom = null,
             DateTime? customTo = null,
-            DateTime? now = null)
+            DateTime? now = null,
+            int retentionDays = CallHistoryRetention.DefaultDays)
         {
             var anchor = now ?? DateTime.Now;
             var todayStart = anchor.Date;
             var tomorrowStart = todayStart.AddDays(1);
-            var retentionStart = todayStart.AddDays(-(RetentionDays - 1));
+            var retentionStart = CallHistoryRetention.GetStartDate(todayStart, retentionDays);
 
             switch (period)
             {
@@ -193,20 +196,22 @@ namespace Softphone
                 case CallStatisticsPeriod.Last3Days:
                     return (todayStart.AddDays(-2), tomorrowStart);
 
+                case CallStatisticsPeriod.Last7Days:
+                    return (todayStart.AddDays(-6), tomorrowStart);
+
                 case CallStatisticsPeriod.Custom:
                 {
-                    var from = (customFrom ?? retentionStart).Date;
-                    var toExclusive = (customTo ?? anchor).Date.AddDays(1);
-                    if (from < retentionStart) from = retentionStart;
-                    if (toExclusive > tomorrowStart) toExclusive = tomorrowStart;
-                    if (toExclusive <= from) toExclusive = from.AddDays(1);
-                    return (from, toExclusive);
+                    var from = ClampDate(customFrom ?? retentionStart);
+                    var to = ClampDate(customTo ?? todayStart);
+                    return (from, (to < from ? from : to).AddDays(1));
                 }
 
-                case CallStatisticsPeriod.Last7Days:
                 default:
                     return (retentionStart, tomorrowStart);
             }
+
+            DateTime ClampDate(DateTime date) =>
+                date.Date < retentionStart ? retentionStart : date.Date > todayStart ? todayStart : date.Date;
         }
 
         public static CallStatisticsReport BuildReport(
@@ -216,14 +221,15 @@ namespace Softphone
             string secondaryConnectionName = "Secondary",
             bool secondaryEnabled = false)
         {
-            var (fromInclusive, toExclusive) = ResolvePeriodRange(filter.Period, filter.CustomFrom, filter.CustomTo);
+            var (fromInclusive, toExclusive) = ResolvePeriodRange(
+                filter.Period, filter.CustomFrom, filter.CustomTo, retentionDays: filter.RetentionDays);
             var inPeriod = FilterByPeriod(history, fromInclusive, toExclusive).ToList();
             var matching = ApplyFilter(inPeriod, filter).ToList();
 
             var summary = ComputeSummary(matching);
             var daily = BuildDailyBuckets(matching, fromInclusive, toExclusive);
             var hourly = BuildHourlyBuckets(matching);
-            int peakHour = hourly.Count > 0 ? hourly.OrderByDescending(h => h.Total).First().Hour : -1;
+            int peakHour = matching.Count > 0 ? hourly.OrderByDescending(h => h.Total).First().Hour : -1;
 
             var transportStats = new List<CallTransportStats>
             {
@@ -234,15 +240,16 @@ namespace Softphone
             var connectionCompare = new List<CallConnectionCompareRow>();
             if (filter.Scope == CallStatisticsScope.All && secondaryEnabled)
             {
+                var byDirection = ApplyFilter(inPeriod, filter).ToList();
                 connectionCompare.Add(new CallConnectionCompareRow
                 {
                     Name = mainConnectionName,
-                    Summary = ComputeSummary(ApplyScope(inPeriod, CallStatisticsScope.Main))
+                    Summary = ComputeSummary(ApplyScope(byDirection, CallStatisticsScope.Main))
                 });
                 connectionCompare.Add(new CallConnectionCompareRow
                 {
                     Name = secondaryConnectionName,
-                    Summary = ComputeSummary(ApplyScope(inPeriod, CallStatisticsScope.Secondary))
+                    Summary = ComputeSummary(ApplyScope(byDirection, CallStatisticsScope.Secondary))
                 });
             }
 
@@ -308,7 +315,8 @@ namespace Softphone
         public static bool IsNotAttachedToAmoCrm(CallHistoryItem call) => !IsAttachedToAmoCrm(call);
 
         public static bool HasRecordingUploadedToAmo(CallHistoryItem call) =>
-            HasLocalRecording(call) && call.AmoCrmUploadStatus == AmoCrmUploadStatus.Uploaded;
+            call.AmoCrmUploadStatus == AmoCrmUploadStatus.Uploaded &&
+            (call.AmoCrmUploadedRecordingSource != AmoCrmUploadedRecordingSource.None || HasLocalRecording(call));
 
         public static bool HasRecordingNotInAmo(CallHistoryItem call) =>
             HasLocalRecording(call) && call.AmoCrmUploadStatus != AmoCrmUploadStatus.Uploaded;
@@ -335,7 +343,7 @@ namespace Softphone
 
         private static CallStatisticsSummary ComputeSummaryFromList(List<CallHistoryItem> completed)
         {
-            int successful = 0, unsuccessful = 0, incoming = 0, outgoing = 0;
+            int successful = 0, unsuccessful = 0, incoming = 0, outgoing = 0, answeredOutgoing = 0;
             int missed = 0, failed = 0, cancelled = 0, agentCancelled = 0;
             var talkTime = TimeSpan.Zero;
             var ringTime = TimeSpan.Zero;
@@ -348,6 +356,7 @@ namespace Softphone
                 if (IsSuccessful(call))
                 {
                     successful++;
+                    if (!call.IsIncoming) answeredOutgoing++;
                     talkTime += GetEffectiveTalkDuration(call);
                 }
                 else
@@ -380,6 +389,7 @@ namespace Softphone
                 Unsuccessful = unsuccessful,
                 Incoming = incoming,
                 Outgoing = outgoing,
+                AnsweredOutgoing = answeredOutgoing,
                 Missed = missed,
                 Failed = failed,
                 Cancelled = cancelled,
@@ -439,20 +449,20 @@ namespace Softphone
         {
             var days = new List<CallDayBucket>();
             int maxTotal = 0;
+            var totalsByDate = calls.GroupBy(c => c.CallTime.Date)
+                .ToDictionary(g => g.Key, g => (Total: g.Count(), Answered: g.Count(IsSuccessful)));
 
             for (var d = fromInclusive.Date; d < toExclusive.Date; d = d.AddDays(1))
             {
-                var dayCalls = calls.Where(c => c.CallTime.Date == d).ToList();
-                int total = dayCalls.Count;
-                int answered = dayCalls.Count(IsSuccessful);
-                if (total > maxTotal) maxTotal = total;
+                var totals = totalsByDate.GetValueOrDefault(d);
+                maxTotal = Math.Max(maxTotal, totals.Total);
 
                 days.Add(new CallDayBucket
                 {
                     Date = d,
                     Label = d.ToString("ddd\ndd.MM", CultureInfo.CurrentCulture),
-                    Total = total,
-                    Answered = answered
+                    Total = totals.Total,
+                    Answered = totals.Answered
                 });
             }
 
@@ -463,7 +473,7 @@ namespace Softphone
                 Label = b.Label,
                 Total = b.Total,
                 Answered = b.Answered,
-                BarHeight = maxTotal > 0 ? Math.Max(4, b.Total * maxBar / maxTotal) : 4
+                BarHeight = maxTotal > 0 ? b.Total * maxBar / maxTotal : 0
             }).ToList();
         }
 
@@ -481,7 +491,7 @@ namespace Softphone
                     Hour = h,
                     Label = h.ToString("00", CultureInfo.InvariantCulture),
                     Total = total,
-                    BarHeight = max > 0 ? Math.Max(2, total * maxBar / max) : 2
+                    BarHeight = max > 0 ? total * maxBar / max : 0
                 };
             }).ToList();
         }

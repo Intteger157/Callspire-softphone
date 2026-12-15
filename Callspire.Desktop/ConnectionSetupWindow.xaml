@@ -66,6 +66,15 @@
                 </StackPanel>
 
                 <StackPanel x:Name="ProvisionForm" Visibility="Collapsed">
+                    <StackPanel x:Name="ProvisionTarget" Visibility="Collapsed" Margin="0,0,0,14">
+                        <TextBlock Text="Apply to" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                        <ComboBox x:Name="ProvisionTargetPicker" Style="{DynamicResource ModernComboBoxStyle}"
+                                  SelectedIndex="0" MinHeight="38" AutomationProperties.Name="Connection to set up">
+                            <ComboBoxItem Content="Primary line"/>
+                            <ComboBoxItem Content="Additional line"/>
+                        </ComboBox>
+                    </StackPanel>
                     <TextBlock Text="Provisioning link" FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
                     <TextBox x:Name="ProvisionLinkInput" Style="{DynamicResource ModernTextBoxStyle}"
@@ -83,7 +92,8 @@
                         </DockPanel>
                     </Border>
                     <StackPanel x:Name="ProvisionActions" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <Button Content="Back" Style="{StaticResource CompactDialogActionStyle}" Click="Back_Click" Margin="0,0,8,0"/>
+                        <Button x:Name="ProvisionBackButton" Content="Back" Style="{StaticResource CompactDialogActionStyle}"
+                                Click="Back_Click" Margin="0,0,8,0"/>
                         <Button x:Name="ProvisionApplyButton" Content="Set up connection" Click="ProvisionApply_Click"
                                 Background="{DynamicResource AccentBlueBrush}" Foreground="White" Style="{StaticResource CompactDialogActionStyle}"/>
                     </StackPanel>

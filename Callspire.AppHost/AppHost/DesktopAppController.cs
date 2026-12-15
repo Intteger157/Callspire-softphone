@@ -41,7 +41,7 @@ namespace Softphone.AppHost
         private DesktopAppController(AppSettings settings)
         {
             _settings = settings;
-            History = new CallHistoryService();
+            History = CallHistoryService.Instance;
             ThemePreferences.ConfiguredModeChanged += _ => RefreshSettingsFromDisk();
         }
 
@@ -75,7 +75,6 @@ namespace Softphone.AppHost
 
             Log("[Controller] StartAsync");
             try { AppDataHelper.CleanupOldRecordings(); } catch { }
-            try { History.CleanupOldHistory(7); } catch { }
 
             ApplyConnectionNames();
             RefreshHistory();
@@ -215,8 +214,15 @@ namespace Softphone.AppHost
 
         public void SaveSettings(AppSettings settings)
         {
+            bool retentionChanged = CallHistoryRetention.Normalize(_settings.CallHistoryRetentionDays) != settings.CallHistoryRetentionDays;
             AppDataHelper.SaveSettings(settings);
             _settings = settings;
+            if (retentionChanged)
+            {
+                History.SetRetentionDays(settings.CallHistoryRetentionDays);
+                RefreshHistory();
+                RefreshStatistics();
+            }
         }
 
         private void ApplyConnectionNames()

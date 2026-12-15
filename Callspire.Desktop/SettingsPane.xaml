@@ -1,21 +1,12 @@
-<Window x:Class="Softphone.SettingsWindow"
+<UserControl x:Class="Softphone.SettingsPane"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         xmlns:local="clr-namespace:Softphone"
-        Title="Settings" Height="680" Width="980"
-        MinHeight="620" MinWidth="900"
-        WindowStyle="None" 
-        AllowsTransparency="True"
-        Background="Transparent"
-        ResizeMode="CanResize"
-        WindowStartupLocation="CenterScreen">
-    <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" ResizeBorderThickness="8,8,8,8" GlassFrameThickness="0"
-                      CornerRadius="0"/>
-    </WindowChrome.WindowChrome>
-    <Window.Resources>
+        Background="{DynamicResource BackgroundDarkBrush}"
+        KeyboardNavigation.TabNavigation="Continue">
+    <UserControl.Resources>
         <local:ThemeIconConverter x:Key="ThemeIconConverter"/>
         <local:ThemeDescriptionConverter x:Key="ThemeDescriptionConverter"/>
 
@@ -104,54 +95,33 @@
             </Setter>
         </Style>
 
-        <Style x:Key="ConnectionTransportSegmentLeftStyle" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Style x:Key="TransportChoiceStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Padding" Value="0,8"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="MinWidth" Value="94"/>
+            <Setter Property="Height" Value="34"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="seg"
-                                Background="Transparent"
-                                CornerRadius="8,0,0,8"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="Surface" Background="Transparent" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8">
+                            <ContentPresenter x:Name="TransportLabel" HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" RecognizesAccessKey="True"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="seg" Property="Background" Value="{DynamicResource AccentBlueBrush}"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="seg" Property="Opacity" Value="0.92"/>
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                             </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="ConnectionTransportSegmentRightStyle" TargetType="RadioButton" BasedOn="{StaticResource ConnectionTransportSegmentLeftStyle}">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="seg"
-                                Background="Transparent"
-                                CornerRadius="0,8,8,0"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="seg" Property="Background" Value="{DynamicResource AccentBlueBrush}"/>
-                                <Setter Property="Foreground" Value="White"/>
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                             </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="seg" Property="Opacity" Value="0.92"/>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.55"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -292,179 +262,148 @@
                 </Setter.Value>
             </Setter>
         </Style>
-    </Window.Resources>
-    
-    <local:RoundedWindowGrid Style="{StaticResource RoundedWindowGridStyle}">
-        <Border x:Name="WindowSurface"
-                Background="{DynamicResource BackgroundDarkBrush}"
-                CornerRadius="16"
-                ClipToBounds="False"
-                SnapsToDevicePixels="True"
-                Margin="0">
-            <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
+        <Style x:Key="SettingsHeading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="SettingsDescription" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SettingsGroupTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="SettingsGroup" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BackgroundMediumBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="18,16"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+        <Style x:Key="SettingsNavButton" TargetType="Button">
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Margin" Value="0,0,0,3"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" CornerRadius="9" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Selected">
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SettingsNavIcon" TargetType="ic:SymbolIcon">
+            <Setter Property="Width" Value="19"/>
+            <Setter Property="Height" Value="19"/>
+            <Setter Property="Margin" Value="4,0,10,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Setter Property="IconVariant" Value="Regular"/>
+        </Style>
+        <Style x:Key="SettingsNavLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Setter Property="FontWeight" Value="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Button}}"/>
+        </Style>
+    </UserControl.Resources>
 
-            <!-- Title Bar -->
-            <Border x:Name="TitleBarBorder"
-                    Grid.Row="0"
-                    Background="{DynamicResource BackgroundMediumBrush}" 
-                    CornerRadius="16,16,0,0"
-                    ClipToBounds="False"
-                    Margin="0">
-                <Grid MouseDown="TitleBar_MouseDown">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="Softphone Settings" 
-                              FontSize="16" FontWeight="SemiBold" 
-                              Foreground="{DynamicResource TextSecondaryBrush}"
-                              Margin="16,12,0,12" 
-                              VerticalAlignment="Center"/>
-                    <Button Grid.Column="1"
-                            Content="✕"
-                            Click="CloseButton_Click"
-                            Style="{DynamicResource TitleBarCloseButtonStyle}"/>
-                </Grid>
-            </Border>
-
-            <!-- Main Content -->
-            <Grid Grid.Row="1">
+    <Grid ClipToBounds="True" KeyDown="SettingsPane_KeyDown">
+        <Grid Margin="14,14,16,16" UseLayoutRounding="True">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="180"/> 
+                    <ColumnDefinition Width="164"/>
+                    <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Sidebar -->
-                <Border x:Name="SidebarBorder"
-                       Grid.Column="0" Background="{DynamicResource BackgroundMediumBrush}" 
-                       BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0"
-                       CornerRadius="0,0,0,16" ClipToBounds="True">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Margin="10,16,10,0">
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="ConnectionButton_Click" 
-                                   Name="ConnectionButton">
+                <Border x:Name="SidebarBorder" Style="{StaticResource InsetPanelStyle}">
+                    <ScrollViewer Style="{StaticResource InsetPanelScrollStyle}">
+                        <StackPanel Margin="4,12,4,10">
+                            <TextBlock Text="Settings" Foreground="{DynamicResource TextPrimaryBrush}"
+                                       FontSize="20" FontWeight="SemiBold" Margin="10,0,0,14"/>
+                            <Button x:Name="ConnectionButton" Click="ConnectionButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="Connections">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="PlugConnected"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="Connection" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="PhoneDesktop" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="Connections" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
-                            
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="AudioButton_Click" 
-                                   Name="AudioButton">
+                            <Button x:Name="GeneralButton" Click="GeneralButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="General">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="Speaker2"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="Audio" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="Settings" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="General" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
-                            
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="GeneralButton_Click" 
-                                   Name="GeneralButton">
+                            <Button x:Name="AudioButton" Click="AudioButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="Audio">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="Settings"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="General" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="Speaker2" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="Audio" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
-                            
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="AppearanceButton_Click" 
-                                   Name="AppearanceButton">
+                            <Button x:Name="AppearanceButton" Click="AppearanceButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="Appearance">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="Color"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="Appearance" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="Color" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="Appearance" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
-                            
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="AdvancedButton_Click" 
-                                   Name="AdvancedButton">
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="8,8,8,10"/>
+                            <Button x:Name="IntegrationsButton" Click="IntegrationsButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="Integrations">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="Code"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="Advanced" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="PlugConnected" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="Integrations" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
-                            
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="IntegrationsButton_Click" 
-                                   Name="IntegrationsButton">
+                            <Button x:Name="AdvancedButton" Click="AdvancedButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="Advanced">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="Link"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="Integrations" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="Pulse" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="Advanced" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
-                            
-                            <Button Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                                   Click="AboutButton_Click" 
-                                   Name="AboutButton">
+                            <Button x:Name="AboutButton" Click="AboutButton_Click"
+                                    Style="{StaticResource SettingsNavButton}" AutomationProperties.Name="About">
                                 <StackPanel Orientation="Horizontal">
-                                    <ic:SymbolIcon Symbol="Info"
-                                                   Width="16" Height="16"
-                                                   IconVariant="Regular"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                    <TextBlock Text="About" FontSize="14"/>
+                                    <ic:SymbolIcon Symbol="DocumentText" Style="{StaticResource SettingsNavIcon}"/>
+                                    <TextBlock Text="About" Style="{StaticResource SettingsNavLabel}"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>
-                        <Button Grid.Row="1" Content="Close" 
-                               Style="{DynamicResource SettingsSidebarButtonStyle}" 
-                               Click="CloseButton_Click" 
-                               Margin="10,0,10,10"
-                               Foreground="{DynamicResource AccentRedBrush}"/>
-                    </Grid>
+                    </ScrollViewer>
                 </Border>
 
-                <!-- Content Area (wheel scroll, no visible scrollbars) -->
-                <ScrollViewer Grid.Column="1"
-                              Background="{DynamicResource BackgroundDarkBrush}"
-                              VerticalScrollBarVisibility="Hidden"
-                              HorizontalScrollBarVisibility="Disabled"
-                              PanningMode="VerticalOnly">
-                <Grid Background="{DynamicResource BackgroundDarkBrush}">
+                <Border x:Name="SettingsContentBorder" Grid.Column="2" Style="{StaticResource InsetPanelStyle}">
+                    <ScrollViewer x:Name="SectionScroll" Style="{StaticResource InsetPanelScrollStyle}">
+                        <Grid MaxWidth="1000" Margin="0,0,10,0">
                     <!-- About View -->
-                    <Grid Name="AboutSettingsView" Visibility="Collapsed" Margin="30,20">
+                    <Grid Name="AboutSettingsView" Visibility="Collapsed" Margin="22,16,12,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -473,10 +412,7 @@
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
                         
-                        <TextBlock Grid.Row="0" Text="About" 
-                                  FontSize="18" FontWeight="SemiBold"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  Margin="0,0,0,20"/>
+                        <TextBlock Grid.Row="0" Text="About" Style="{StaticResource SettingsHeading}" Margin="0,0,0,20"/>
                         
                         <Border Grid.Row="1"
                                 Background="{DynamicResource BackgroundMediumBrush}"
@@ -522,12 +458,7 @@
                             </Grid>
                         </Border>
                         
-                        <TextBlock Grid.Row="2" 
-                                  Text="A modern softphone application for Windows."
-                                  FontSize="13"
-                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                  TextWrapping="Wrap"
-                                  Margin="0,0,0,24"/>
+
                         
                         <!-- Updates Section -->
                         <Border Grid.Row="3"
@@ -560,7 +491,7 @@
                                           LineHeight="20"/>
                                 
                                 <Button Name="CheckForUpdatesButton"
-                                        Content="Check for Updates"
+                                        Content="Check for updates"
                                         Background="{DynamicResource AccentBlueBrush}"
                                         Foreground="White"
                                         BorderThickness="0"
@@ -604,28 +535,21 @@
             </Grid>
             
             <!-- Connection Settings View -->
-                    <StackPanel Name="ConnectionSettingsView" Visibility="Visible" Margin="22,14,22,18">
+                    <StackPanel Name="ConnectionSettingsView" Visibility="Visible" Margin="22,16,12,16">
                         
-                        <!-- Page header -->
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                            <Border Width="40" Height="40" CornerRadius="10"
-                                    Background="{DynamicResource AccentSubtleBrush}"
-                                    VerticalAlignment="Center" Margin="0,0,12,0">
-                                <ic:SymbolIcon Symbol="PlugConnected" Width="20" Height="20"
-                                               IconVariant="Filled"
-                                               Foreground="{DynamicResource AccentTextBrush}"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Connections" 
-                                          FontSize="20" FontWeight="SemiBold"
-                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                <TextBlock Text="Manage your SIP and WebRTC connections"
-                                          FontSize="13" 
-                                          Foreground="{DynamicResource TextSecondaryBrush}"
-                                          Margin="0,2,0,0"/>
+                        <Grid Margin="0,0,0,20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="Connections" Style="{StaticResource SettingsHeading}"/>
+                                <TextBlock Text="Manage your phone lines and test SIP or WebRTC."
+                                           Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
                             </StackPanel>
-                        </StackPanel>
+                            <Button Grid.Column="1" Content="Use a provisioning link" VerticalAlignment="Center"
+                                    Style="{DynamicResource ModernButtonStyle}" Click="ProvisionConnection_Click"/>
+                        </Grid>
 
                         <!-- ══════════════════════════════════════════ -->
                         <!-- Primary Connection Card                   -->
@@ -650,7 +574,7 @@
                                                        Foreground="{DynamicResource AccentTextBrush}"
                                                        VerticalAlignment="Center"
                                                        Margin="0,0,10,0"/>
-                                        <TextBlock Text="Primary Connection"
+                                        <TextBlock Text="Primary line"
                                                   FontSize="16" FontWeight="SemiBold"
                                                   Foreground="{DynamicResource TextPrimaryBrush}"
                                                   VerticalAlignment="Center"/>
@@ -758,34 +682,14 @@
 
                                 <!-- Transport toggle (SIP ↔ WebRTC) -->
                                 <TextBlock Text="Transport" Style="{StaticResource ConnectionFieldLabelStyle}"/>
-                                <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="8"
-                                        Padding="2"
-                                        Margin="0,0,0,12"
-                                        HorizontalAlignment="Stretch">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <RadioButton Grid.Column="0"
-                                                     x:Name="MainTransportSipRadio"
-                                                     GroupName="MainTransport"
-                                                     Content="SIP"
-                                                     IsChecked="True"
-                                                     Style="{StaticResource ConnectionTransportSegmentLeftStyle}"
-                                                     Checked="MainTransportRadio_Changed"/>
-                                        <RadioButton Grid.Column="1"
-                                                     x:Name="MainTransportWebRtcRadio"
-                                                     GroupName="MainTransport"
-                                                     Content="WebRTC"
-                                                     IsChecked="False"
-                                                     Style="{StaticResource ConnectionTransportSegmentRightStyle}"
-                                                     Checked="MainTransportRadio_Changed"/>
-                                    </Grid>
-                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <RadioButton x:Name="MainTransportSipRadio" GroupName="MainTransport"
+                                                 Content="SIP" IsChecked="True" Margin="0,0,6,0"
+                                                 Style="{StaticResource TransportChoiceStyle}" Checked="MainTransportRadio_Changed"/>
+                                    <RadioButton x:Name="MainTransportWebRtcRadio" GroupName="MainTransport"
+                                                 Content="WebRTC" Style="{StaticResource TransportChoiceStyle}"
+                                                 Checked="MainTransportRadio_Changed"/>
+                                </StackPanel>
 
                                 <!-- SIP-mode fields -->
                                 <StackPanel x:Name="MainSipFields">
@@ -983,7 +887,6 @@
                                                      Padding="8,6"
                                                      FontSize="13"
                                                      HorizontalContentAlignment="Left"
-                                                     MinWidth="400"
                                                      ToolTip="Example: turn:turn.example.com OR turn:turn.example.com:3478"/>
                                         </StackPanel>
 
@@ -1185,7 +1088,7 @@
                                                        Foreground="{DynamicResource AccentTextBrush}"
                                                        VerticalAlignment="Center"
                                                        Margin="0,0,10,0"/>
-                                        <TextBlock Text="Additional Connection"
+                                        <TextBlock Text="Additional line"
                                                   FontSize="16" FontWeight="SemiBold"
                                                   Foreground="{DynamicResource TextPrimaryBrush}"
                                                   VerticalAlignment="Center"
@@ -1338,34 +1241,14 @@
                                           LineHeight="18"/>
 
                                 <TextBlock Text="Transport" Style="{StaticResource ConnectionFieldLabelStyle}"/>
-                                <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="8"
-                                        Padding="2"
-                                        Margin="0,0,0,12"
-                                        HorizontalAlignment="Stretch">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <RadioButton Grid.Column="0"
-                                                     x:Name="SecondaryTransportSipRadio"
-                                                     GroupName="SecondaryTransport"
-                                                     Content="SIP"
-                                                     IsChecked="True"
-                                                     Style="{StaticResource ConnectionTransportSegmentLeftStyle}"
-                                                     Checked="SecondaryTransportRadio_Changed"/>
-                                        <RadioButton Grid.Column="1"
-                                                     x:Name="SecondaryTransportWebRtcRadio"
-                                                     GroupName="SecondaryTransport"
-                                                     Content="WebRTC"
-                                                     IsChecked="False"
-                                                     Style="{StaticResource ConnectionTransportSegmentRightStyle}"
-                                                     Checked="SecondaryTransportRadio_Changed"/>
-                                    </Grid>
-                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <RadioButton x:Name="SecondaryTransportSipRadio" GroupName="SecondaryTransport"
+                                                 Content="SIP" IsChecked="True" Margin="0,0,6,0"
+                                                 Style="{StaticResource TransportChoiceStyle}" Checked="SecondaryTransportRadio_Changed"/>
+                                    <RadioButton x:Name="SecondaryTransportWebRtcRadio" GroupName="SecondaryTransport"
+                                                 Content="WebRTC" Style="{StaticResource TransportChoiceStyle}"
+                                                 Checked="SecondaryTransportRadio_Changed"/>
+                                </StackPanel>
 
                                 <StackPanel x:Name="SecondarySipFields">
                                     <TextBlock Text="Server &amp; Port" Style="{StaticResource ConnectionFieldLabelStyle}"/>
@@ -1478,7 +1361,7 @@
                     </StackPanel>
 
                     <!-- Audio Settings View -->
-                    <StackPanel Name="AudioSettingsView" Visibility="Collapsed" Margin="30,20">
+                    <StackPanel Name="AudioSettingsView" Visibility="Collapsed" Margin="22,16,12,16">
                         <StackPanel.Resources>
                             <Style x:Key="AudioSectionTitleStyle" TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
@@ -1668,16 +1551,17 @@
                     </StackPanel>
 
                     <!-- Appearance Settings View -->
-                    <Grid Name="AppearanceSettingsView" Visibility="Collapsed" Margin="30,20">
+                    <Grid Name="AppearanceSettingsView" Visibility="Collapsed" Margin="22,16,12,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         
-                        <TextBlock Grid.Row="0" Text="Appearance" 
-                                  FontSize="18" FontWeight="SemiBold"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  Margin="0,0,0,20"/>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+                            <TextBlock Text="Appearance" Style="{StaticResource SettingsHeading}"/>
+                            <TextBlock Text="Preview your changes as you choose a theme and colors."
+                                       Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
+                        </StackPanel>
 
                         <!-- Theme (Win11-like row layout: label/description on left, ComboBox on right) -->
                         <Grid Grid.Row="1">
@@ -1699,7 +1583,7 @@
                                                   FontSize="14"
                                                   FontWeight="SemiBold"
                                                   Margin="0,0,0,2"/>
-                                        <TextBlock Text="Choose how the app looks"
+                                        <TextBlock Text="Match Windows or choose a mode"
                                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                                   FontSize="12"/>
                                     </StackPanel>
@@ -1773,97 +1657,89 @@
                         </Grid>
                     </Grid>
 
-                    <!-- General Settings View -->
-                    <Grid Name="GeneralSettingsView" Visibility="Collapsed" Margin="30,20">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        
-                        <TextBlock Grid.Row="0" Text="General Settings" 
-                                  FontSize="18" FontWeight="SemiBold"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  Margin="0,0,0,20"/>
-                        
-                        <!-- Call Recording -->
-                        <Grid Grid.Row="1" Margin="0,0,0,20">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <CheckBox Grid.Column="0" Name="EnableCallRecordingCheckBox" 
-                                     Style="{DynamicResource ToggleSwitchStyle}"
-                                     VerticalAlignment="Center"
-                                     Margin="0,0,12,0"
-                                     Checked="EnableCallRecordingCheckBox_Checked"
-                                     Unchecked="EnableCallRecordingCheckBox_Unchecked"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Call Recording" 
-                                          Foreground="{DynamicResource TextPrimaryBrush}"
-                                          FontSize="14"
-                                          Margin="0,0,0,4"/>
-                                <TextBlock Text="Record WebRTC calls automatically" 
-                                          Foreground="{DynamicResource TextSecondaryBrush}"
-                                          FontSize="12"
-                                          Margin="0,0,0,4"/>
-                                <TextBlock Text="Recording is available in WebRTC mode only." 
-                                          Foreground="{DynamicResource AccentTextBrush}"
-                                          FontSize="11"
-                                          TextWrapping="Wrap"
-                                          Opacity="0.85"
-                                          Margin="0,2,0,0"/>
+                    <StackPanel Name="GeneralSettingsView" Visibility="Collapsed" Margin="22,16,12,16"
+                                IsVisibleChanged="GeneralSettingsView_IsVisibleChanged">
+                        <StackPanel Margin="0,0,0,20">
+                            <TextBlock Text="General" Style="{StaticResource SettingsHeading}"/>
+                            <TextBlock Text="Manage the call history and recordings stored on this device."
+                                       Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,18,0">
+                                    <TextBlock Text="Local call history" Style="{StaticResource SettingsGroupTitle}"/>
+                                    <TextBlock Text="Older entries are removed from this device. This also sets the default range in Call Statistics."
+                                               Style="{StaticResource SettingsDescription}" Margin="0,5,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ComboBox x:Name="HistoryRetentionComboBox" Width="108" Height="36"
+                                              AutomationProperties.Name="Keep call history for"
+                                              Style="{DynamicResource ModernComboBoxStyle}" SelectionChanged="HistoryRetention_SelectionChanged"/>
+                                    <Button x:Name="SaveHistoryRetentionButton" Content="Save"
+                                            AutomationProperties.Name="Save call history retention"
+                                            Style="{StaticResource CompactDialogActionStyle}" Margin="8,0,0,0"
+                                            IsEnabled="False" Click="SaveHistoryRetention_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Call recording" Style="{StaticResource SettingsGroupTitle}"/>
+                                        <TextBlock Text="Automatically save a local audio file for WebRTC calls."
+                                                   Style="{StaticResource SettingsDescription}" Margin="0,5,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="1" Name="EnableCallRecordingCheckBox" AutomationProperties.Name="Record WebRTC calls"
+                                              Style="{DynamicResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                              Checked="EnableCallRecordingCheckBox_Checked" Unchecked="EnableCallRecordingCheckBox_Unchecked"/>
+                                </Grid>
+                                <Border x:Name="FfmpegWarning" Visibility="Collapsed" Margin="0,14,0,0" Padding="12,10"
+                                        CornerRadius="7" BorderThickness="2,0,0,0"
+                                        BorderBrush="{DynamicResource ConnectionAttentionBrush}"
+                                        Background="{DynamicResource BackgroundDarkBrush}"
+                                        ToolTip="The installer places ffmpeg.exe in tools\Windows inside the Callspire installation folder.">
+                                    <DockPanel>
+                                        <ic:SymbolIcon DockPanel.Dock="Left" Symbol="Warning" Width="16" Height="16"
+                                                       VerticalAlignment="Top" Margin="0,1,8,0"
+                                                       Foreground="{DynamicResource ConnectionAttentionBrush}"/>
+                                        <StackPanel AutomationProperties.LiveSetting="Polite">
+                                            <TextBlock Text="FFmpeg is missing" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource ConnectionAttentionBrush}"/>
+                                            <TextBlock Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"
+                                                       Text="Local WebRTC recordings stay in WebM. To enable WAV and MP3 conversion, rerun the Callspire installer with the FFmpeg option selected."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,14,0,12"/>
+                                <Button Name="OpenRecordingsButton" Content="Open recordings folder"
+                                        Style="{DynamicResource ModernButtonStyle}" HorizontalAlignment="Left"
+                                        Click="OpenRecordingsButton_Click"/>
                             </StackPanel>
-                        </Grid>
-                        
-                        <!-- Open Recordings Button -->
-                        <Button Grid.Row="2" Name="OpenRecordingsButton"
-                               Content="Open Recordings Folder" 
-                               Background="{DynamicResource AccentBlueBrush}"
-                               Foreground="White"
-                               BorderThickness="0"
-                               Padding="16,8"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Cursor="Hand"
-                               Click="OpenRecordingsButton_Click"
-                               HorizontalAlignment="Left"
-                               Margin="0,0,0,20">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border Background="{TemplateBinding Background}"
-                                                        CornerRadius="4"
-                                                        SnapsToDevicePixels="True">
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </Grid>
+                        </Border>
+                    </StackPanel>
 
                     <!-- Integrations Settings View -->
-                    <Grid Name="IntegrationsSettingsView" Visibility="Collapsed" Margin="30,20">
+                    <Grid Name="IntegrationsSettingsView" Visibility="Collapsed" Margin="22,16,12,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         
-                        <TextBlock Grid.Row="0" Text="Integrations" 
-                                  FontSize="18" FontWeight="SemiBold"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  Margin="0,0,0,20"/>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+                            <TextBlock Text="Integrations" Style="{StaticResource SettingsHeading}"/>
+                            <TextBlock Text="Connect Kommo and Callspire PBX Gateway to sync calls and recordings."
+                                       Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
+                        </StackPanel>
                         
                         <!-- Kommo Integration -->
                         <Border Grid.Row="1" 
@@ -1876,26 +1752,23 @@
                             <StackPanel>
                                 <Grid Margin="0,0,0,16">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <CheckBox Grid.Column="0" Name="EnableAmoCrmIntegrationCheckBox" 
-                                             Style="{DynamicResource ToggleSwitchStyle}"
-                                             VerticalAlignment="Center"
-                                             Margin="0,0,12,0"
-                                             Checked="EnableAmoCrmIntegrationCheckBox_Checked"
-                                             Unchecked="EnableAmoCrmIntegrationCheckBox_Unchecked"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="Kommo Integration" 
-                                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                                  FontSize="14"
-                                                  FontWeight="SemiBold"
-                                                  Margin="0,0,0,4"/>
-                                        <TextBlock Text="Automatically attach call logs and recordings to leads in Kommo" 
-                                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                                  FontSize="12"
-                                                  Margin="0,0,0,4"/>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Kommo" Style="{StaticResource SettingsGroupTitle}"/>
+                                        <TextBlock Text="Attach calls and recordings to deals in Kommo."
+                                                   Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
+                                        <TextBlock x:Name="KommoConnectionIssueTextBlock" Visibility="Collapsed"
+                                                   Style="{StaticResource SettingsDescription}" Margin="0,8,0,0"
+                                                   Foreground="{DynamicResource ConnectionAttentionBrush}"
+                                                   AutomationProperties.LiveSetting="Polite"/>
                                     </StackPanel>
+                                    <CheckBox Grid.Column="1" Name="EnableAmoCrmIntegrationCheckBox"
+                                              AutomationProperties.Name="Enable Kommo integration"
+                                              Style="{DynamicResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                              Checked="EnableAmoCrmIntegrationCheckBox_Checked"
+                                              Unchecked="EnableAmoCrmIntegrationCheckBox_Unchecked"/>
                                 </Grid>
 
                                 <!-- Gateway vs Local (only when PBX Gateway has Kommo module enabled) -->
@@ -2056,7 +1929,6 @@
                                                 BorderThickness="1"
                                                 Padding="8,6" 
                                                 FontSize="13"
-                                                MinWidth="400"
                                                 HorizontalContentAlignment="Left"/>
                                         <TextBlock Text="Example: yourcompany.amocrm.ru or just yourcompany"
                                                   FontSize="11"
@@ -2131,7 +2003,6 @@
                                                     BorderThickness="1"
                                                     Padding="8,6" 
                                                     FontSize="13"
-                                                    MinWidth="400"
                                                     PasswordChanged="AmoCrmAccessTokenPasswordBox_PasswordChanged"/>
                                         <TextBlock Text="The token will be encrypted and stored locally. Get it from Kommo API settings."
                                                   FontSize="11"
@@ -2155,7 +2026,6 @@
                                                     BorderThickness="1"
                                                     Padding="8,6" 
                                                     FontSize="13"
-                                                    MinWidth="400"
                                                     HorizontalContentAlignment="Left"/>
                                             <TextBlock Text="OAuth Client ID from your Kommo integration settings."
                                                       FontSize="11"
@@ -2176,8 +2046,7 @@
                                                         BorderBrush="{DynamicResource BorderBrush}"
                                                         BorderThickness="1"
                                                         Padding="8,6" 
-                                                        FontSize="13"
-                                                        MinWidth="400"/>
+                                                        FontSize="13"/>
                                             <TextBlock Text="OAuth Client Secret from your Kommo integration settings."
                                                       FontSize="11"
                                                       Foreground="{DynamicResource TextSecondaryBrush}"
@@ -2198,7 +2067,6 @@
                                                     BorderThickness="1"
                                                     Padding="8,6" 
                                                     FontSize="13"
-                                                    MinWidth="400"
                                                     HorizontalContentAlignment="Left"
                                                     Text="http://localhost:8080/callback"/>
                                             <TextBlock Text="Redirect URI configured in your Kommo integration (e.g., http://localhost:8080/callback)."
@@ -2558,34 +2426,28 @@
                         </Border>
                     </Grid>
 
-                    <!-- Advanced Settings View (intentionally empty after WebRTC moved into Connection cards) -->
-                    <Grid Name="AdvancedSettingsView" Visibility="Collapsed" Margin="30,20">
-                        <StackPanel HorizontalAlignment="Left" MaxWidth="640">
-                            <TextBlock Text="Advanced"
-                                       FontSize="18"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"
-                                       Margin="0,0,0,16"/>
-
-                            <Border Background="{DynamicResource BackgroundMediumBrush}"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="10"
-                                    Padding="20,16">
-                                <StackPanel>
-                                    <TextBlock Text="No advanced settings yet."
-                                               FontSize="14"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"
-                                               Margin="0,0,0,6"/>
-                                    <TextBlock Text="Per-connection options (SIP / WebRTC transport, WebSocket URI, TURN) have moved into the Connection settings. This section is reserved for future advanced features."
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                               TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </Border>
+                    <StackPanel Name="AdvancedSettingsView" Visibility="Collapsed" Margin="22,16,12,16">
+                        <StackPanel Margin="0,0,0,20">
+                            <TextBlock Text="Advanced" Style="{StaticResource SettingsHeading}"/>
+                            <TextBlock Text="Troubleshoot Callspire and share connection information with support."
+                                       Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
                         </StackPanel>
-                    </Grid>
+                        <Border Style="{StaticResource SettingsGroup}">
+                            <StackPanel>
+                                <TextBlock Text="Diagnostics" Style="{StaticResource SettingsGroupTitle}"/>
+                                <TextBlock Text="Copy the app version, Windows version, and line configuration without account details."
+                                           Style="{StaticResource SettingsDescription}" Margin="0,5,0,14"/>
+                                <WrapPanel>
+                                    <Button Content="Copy diagnostics" Style="{DynamicResource ModernButtonStyle}"
+                                            Click="CopySupportDiagnostics_Click" Margin="0,0,8,4"/>
+                                    <Button Content="View logs" Style="{DynamicResource ModernButtonStyle}"
+                                            Click="OpenSupportLogs_Click" Margin="0,0,0,4"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="SupportDiagnosticsStatus" Style="{StaticResource SettingsDescription}"
+                                           AutomationProperties.LiveSetting="Polite" Margin="0,4,0,0" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
                     <!-- Hidden controls kept for backward-compat with code-behind that still binds them.
                          The visible WebRTC fields are now per-connection (MainWsUriTextBox / SecondaryWsUriTextBox,
@@ -2598,8 +2460,9 @@
                         <TextBox Name="WebRtcWsUriTextBox"/>
                         <Button Name="SaveGeneralSettingsButton" Click="SaveGeneralSettingsButton_Click"/>
                     </Grid>
-                </Grid>
-                </ScrollViewer>
+                        </Grid>
+                    </ScrollViewer>
+                </Border>
             </Grid>
             
             <!-- Hidden WebView2 for WebRTC testing (always in the visual tree) -->
@@ -2610,28 +2473,6 @@
                          Height="1"
                          HorizontalAlignment="Left"
                          VerticalAlignment="Top"/>
-            </Grid>
-        </Border>
-
-        <!-- Border stroke overlay (no layout inset) -->
-        <Border x:Name="WindowStroke"
-                Background="Transparent"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="1"
-                SnapsToDevicePixels="True"
-                IsHitTestVisible="False"
-                Visibility="Collapsed">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="CornerRadius" Value="16"/>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=WindowState}" Value="Maximized">
-                            <Setter Property="CornerRadius" Value="0"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-        </Border>
-    </local:RoundedWindowGrid>
-</Window>
+    </Grid>
+</UserControl>
 

@@ -17,18 +17,22 @@ namespace Softphone.AppHost.ViewModels
     /// </summary>
     public sealed class StatisticsViewModel : ObservableObject
     {
-        public static readonly IReadOnlyList<string> PeriodOptions = new[] { "Last 7 days", "Today", "Yesterday", "Last 3 days", "Custom range" };
+        public IReadOnlyList<string> PeriodOptions => new[]
+        {
+            $"Saved history ({RetentionDays} days)", "Today", "Yesterday", "Last 3 days", "Custom range", "Last 7 days"
+        };
         public static readonly IReadOnlyList<string> DirectionOptions = new[] { "All", "Incoming", "Outgoing" };
 
         private int _periodIndex;
         private int _connectionIndex;
         private int _directionIndex;
-        private DateTime? _customFrom = DateTime.Today.AddDays(-6);
-        private DateTime? _customTo = DateTime.Today;
+        private DateTime? _customFrom;
+        private DateTime? _customTo;
         private string _periodHint = "";
         private bool _hasLegacyUnknown;
         private bool _secondaryEnabled;
         private CallStatisticsReport? _report;
+        public int RetentionDays { get; set; } = CallHistoryRetention.DefaultDays;
 
         public ObservableCollection<string> ConnectionOptions { get; } = new() { "All connections", "Main", "Secondary" };
         public ObservableCollection<CallDayBucket> Daily { get; } = new();
@@ -40,8 +44,11 @@ namespace Softphone.AppHost.ViewModels
         public int PeriodIndex { get => _periodIndex; set { if (Set(ref _periodIndex, value)) OnPropertyChanged(nameof(IsCustomPeriod)); } }
         public int ConnectionIndex { get => _connectionIndex; set => Set(ref _connectionIndex, value); }
         public int DirectionIndex { get => _directionIndex; set => Set(ref _directionIndex, value); }
-        public DateTime? CustomFrom { get => _customFrom; set => Set(ref _customFrom, value); }
-        public DateTime? CustomTo { get => _customTo; set => Set(ref _customTo, value); }
+        public DateTime RetentionStart => CallHistoryRetention.GetStartDate(DateTime.Today, RetentionDays);
+        public DateTime? CustomFrom { get => ClampCustomDate(_customFrom ?? RetentionStart); set => Set(ref _customFrom, value); }
+        public DateTime? CustomTo { get => ClampCustomDate(_customTo ?? DateTime.Today); set => Set(ref _customTo, value); }
+        private DateTime ClampCustomDate(DateTime value) =>
+            value.Date < RetentionStart ? RetentionStart : value.Date > DateTime.Today ? DateTime.Today : value.Date;
         public bool IsCustomPeriod => Period == CallStatisticsPeriod.Custom;
         public bool SecondaryEnabled { get => _secondaryEnabled; set => Set(ref _secondaryEnabled, value); }
         public string PeriodHint { get => _periodHint; private set => Set(ref _periodHint, value); }
@@ -54,16 +61,18 @@ namespace Softphone.AppHost.ViewModels
             2 => CallStatisticsPeriod.Yesterday,
             3 => CallStatisticsPeriod.Last3Days,
             4 => CallStatisticsPeriod.Custom,
-            _ => CallStatisticsPeriod.Last7Days
+            5 => CallStatisticsPeriod.Last7Days,
+            _ => CallStatisticsPeriod.RetainedHistory
         };
 
         public CallStatisticsFilter BuildFilter() => new()
         {
             Period = Period,
+            RetentionDays = RetentionDays,
             Scope = _connectionIndex switch { 1 => CallStatisticsScope.Main, 2 => CallStatisticsScope.Secondary, _ => CallStatisticsScope.All },
             Direction = _directionIndex switch { 1 => CallStatisticsDirection.Incoming, 2 => CallStatisticsDirection.Outgoing, _ => CallStatisticsDirection.All },
-            CustomFrom = Period == CallStatisticsPeriod.Custom ? _customFrom : null,
-            CustomTo = Period == CallStatisticsPeriod.Custom ? _customTo : null,
+            CustomFrom = Period == CallStatisticsPeriod.Custom ? CustomFrom : null,
+            CustomTo = Period == CallStatisticsPeriod.Custom ? CustomTo : null,
         };
 
         // KPI strings
@@ -75,11 +84,11 @@ namespace Softphone.AppHost.ViewModels
         public string KpiUnansweredHint => Report == null ? "" : $"{Report.Summary.Cancelled} cancelled · {Report.Summary.Failed} failed";
         public string KpiTalkTime => Report == null ? "0:00" : CallStatisticsService.FormatDuration(Report.Summary.TotalTalkTime);
         public string KpiAvgTalk => Report == null ? "" : $"avg {CallStatisticsService.FormatDuration(Report.Summary.AverageTalkTime)}";
-        public string KpiContactRate => Report == null ? "0%" : $"{Report.Summary.ContactRatePercent:0.#}%";
+        public string KpiContactRate => Report == null || Report.Summary.Outgoing == 0 ? "—" : $"{Report.Summary.ContactRatePercent:0.#}%";
         public string KpiRingTime => Report == null ? "" : $"avg ring {CallStatisticsService.FormatDuration(Report.Summary.AverageRingTime)}";
         public string KpiMissed => (Report?.Summary.Missed ?? 0).ToString();
         public string KpiFailedCancelled => Report == null ? "" : $"{Report.Summary.AgentCancelledBeforeAnswer} hung up before answer";
-        public string PeakHourText => Report == null || Report.PeakHour < 0 ? "No activity" : $"Peak hour: {Report.PeakHour:00}:00–{Report.PeakHour + 1:00}:00";
+        public string PeakHourText => Report == null || Report.PeakHour < 0 ? "No activity" : $"Peak hour: {Report.PeakHour:00}:00–{Report.PeakHour:00}:59";
         public string OutcomeAnswered => $"Answered: {Report?.Summary.Successful ?? 0}";
         public string OutcomeCancelled => $"Cancelled by caller: {Report?.Summary.Cancelled ?? 0}";
         public string OutcomeAgentCancel => $"Agent hung up before answer: {Report?.Summary.AgentCancelledBeforeAnswer ?? 0}";

@@ -88,6 +88,7 @@ namespace Softphone.Service.Contracts
         // appearance / advanced
         public string Theme { get; set; } = "system";
         public bool CallRecording { get; set; }
+        public int? CallHistoryRetentionDays { get; set; }
         public bool WebRtcDebug { get; set; }
     }
 
@@ -100,6 +101,7 @@ namespace Softphone.Service.Contracts
         public IReadOnlyList<ChoiceDto> KommoSourceOptions { get; init; } = Array.Empty<ChoiceDto>();
         public IReadOnlyList<ChoiceDto> SipCodecOptions { get; init; } = Array.Empty<ChoiceDto>();
         public IReadOnlyList<int> SipSampleRateOptions { get; init; } = Array.Empty<int>();
+        public IReadOnlyList<int> CallHistoryRetentionOptions { get; init; } = Array.Empty<int>();
         public IReadOnlyList<AudioDeviceDto> Microphones { get; init; } = Array.Empty<AudioDeviceDto>();
         public IReadOnlyList<AudioDeviceDto> Speakers { get; init; } = Array.Empty<AudioDeviceDto>();
         public string AudioBackendInfo { get; init; } = "";
@@ -138,6 +140,7 @@ namespace Softphone.Service.Contracts
             KommoLeadSelection = vm.KommoLeadSelection, KommoRecordingUpload = vm.KommoRecordingUpload, KommoSource = vm.KommoSource.Key,
 
             Theme = vm.Theme.Key, CallRecording = vm.CallRecording, WebRtcDebug = vm.WebRtcDebug,
+            CallHistoryRetentionDays = vm.CallHistoryRetentionDays,
 
             TransportOptions = SettingsViewModel.TransportOptions.Select(ChoiceDto.From).ToList(),
             ThemeOptions = SettingsViewModel.ThemeOptions.Select(ChoiceDto.From).ToList(),
@@ -145,6 +148,7 @@ namespace Softphone.Service.Contracts
             KommoSourceOptions = SettingsViewModel.KommoSourceOptions.Select(ChoiceDto.From).ToList(),
             SipCodecOptions = SettingsViewModel.SipCodecOptions.Select(ChoiceDto.From).ToList(),
             SipSampleRateOptions = SettingsViewModel.SipSampleRateOptions,
+            CallHistoryRetentionOptions = CallHistoryRetention.Options,
             Microphones = vm.Microphones.Select(AudioDeviceDto.From).ToList(),
             Speakers = vm.Speakers.Select(AudioDeviceDto.From).ToList(),
             AudioBackendInfo = vm.AudioBackendInfo, RecordingsFolder = vm.RecordingsFolder, LogsFolder = vm.LogsFolder,

@@ -3,12 +3,16 @@ import SwiftUI
 /// Call Statistics — same chrome as Call History / dialer. Charts are neutral; accent only on the Apply CTA.
 struct StatisticsView: View {
     @EnvironmentObject var state: AppState
-    @State private var customFrom = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
+    @State private var customFrom = Date()
     @State private var customTo = Date()
 
     private var st: StatisticsState { state.main.statistics }
     private var accent: Color { MacTheme.actionAccent }
     private var chartFill: Color { Color.secondary }
+    private var availableDates: ClosedRange<Date> {
+        let today = Calendar.current.startOfDay(for: Date())
+        return min(st.retentionStart ?? today, today)...today
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,9 +38,9 @@ struct StatisticsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            if let f = st.customFrom { customFrom = f }
-            if let t = st.customTo { customTo = t }
+            resetCustomRange()
         }
+        .onChange(of: st.retentionStart) { _ in resetCustomRange() }
     }
 
     private var header: some View {
@@ -72,8 +76,8 @@ struct StatisticsView: View {
                 }
                 filterPicker("Direction", options: st.directionOptions, index: st.directionIndex) { state.setStatisticsFilter(directionIndex: $0) }
                 if st.isCustomPeriod {
-                    DatePicker("From", selection: $customFrom, displayedComponents: .date).labelsHidden()
-                    DatePicker("To", selection: $customTo, displayedComponents: .date).labelsHidden()
+                    DatePicker("From", selection: $customFrom, in: availableDates, displayedComponents: .date).labelsHidden()
+                    DatePicker("To", selection: $customTo, in: availableDates, displayedComponents: .date).labelsHidden()
                     Button("Apply") { applyCustomRange() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -82,6 +86,13 @@ struct StatisticsView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    private func resetCustomRange() {
+        let range = availableDates
+        let calendar = Calendar.current
+        customFrom = max(range.lowerBound, min(calendar.startOfDay(for: st.customFrom ?? range.lowerBound), range.upperBound))
+        customTo = max(customFrom, min(calendar.startOfDay(for: st.customTo ?? range.upperBound), range.upperBound))
     }
 
     private func applyCustomRange() {

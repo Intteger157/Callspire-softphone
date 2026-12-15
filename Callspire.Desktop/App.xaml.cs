@@ -138,6 +138,7 @@ namespace Softphone
             }
             else if (protocolArg == null)
             {
+                SingleInstanceManager.ActivateExistingInstance();
                 Debug.WriteLine("[App] Application already running without protocol args, shutting down this instance");
                 Shutdown();
                 return;

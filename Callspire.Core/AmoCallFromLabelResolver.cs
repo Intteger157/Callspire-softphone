@@ -23,7 +23,7 @@ namespace Softphone
 
         public static string? ResolveFromHistory(string phoneNumber, DateTime callTime)
         {
-            var history = new CallHistoryService().GetHistory();
+            var history = CallHistoryService.Instance.GetHistory();
             var call = history
                 .Where(x => x.PhoneNumber == phoneNumber && Math.Abs((x.CallTime - callTime).TotalSeconds) < 2)
                 .OrderByDescending(x => x.CallTime)

@@ -223,6 +223,7 @@ namespace Softphone.AppHost.ViewModels
 
         private ChoiceOption _theme = ThemeOptions[2];
         private bool _callRecording;
+        private int _callHistoryRetentionDays = CallHistoryRetention.DefaultDays;
         private bool _webRtcDebug = true;
         private string _recordingsFolder = "";
         private string _versionText = "";
@@ -248,6 +249,11 @@ namespace Softphone.AppHost.ViewModels
             OnPropertyChanged(nameof(Theme));
         }
         public bool CallRecording { get => _callRecording; set => Set(ref _callRecording, value); }
+        public int CallHistoryRetentionDays
+        {
+            get => _callHistoryRetentionDays;
+            set => Set(ref _callHistoryRetentionDays, CallHistoryRetention.Normalize(value));
+        }
         public bool WebRtcDebug { get => _webRtcDebug; set => Set(ref _webRtcDebug, value); }
         public string RecordingsFolder { get => _recordingsFolder; private set => Set(ref _recordingsFolder, value); }
         public string LogsFolder => AppDataHelper.GetLogsDirectory();
@@ -332,6 +338,7 @@ namespace Softphone.AppHost.ViewModels
             _theme = Pick(ThemeOptions, s.ThemeMode, "system"); // no live-preview on load
             OnPropertyChanged(nameof(Theme));
             CallRecording = s.EnableCallRecording;
+            CallHistoryRetentionDays = s.CallHistoryRetentionDays;
             WebRtcDebug = s.EnableWebRtcDebug;
             RecordingsFolder = SafeRecordingsFolder();
             VersionText = $"Version {UpdateService.GetCurrentVersion()}";
@@ -570,6 +577,7 @@ namespace Softphone.AppHost.ViewModels
             // Appearance / advanced
             s.ThemeMode = Theme.Key;
             s.EnableCallRecording = CallRecording;
+            s.CallHistoryRetentionDays = CallHistoryRetentionDays;
             s.EnableWebRtcDebug = WebRtcDebug;
         }
 

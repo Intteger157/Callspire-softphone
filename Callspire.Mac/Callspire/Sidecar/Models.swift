@@ -21,6 +21,7 @@ struct CallerIdItem: Codable, Hashable, Identifiable {
 struct HistoryItem: Codable, Hashable, Identifiable {
     var phoneNumber: String = ""
     var callTime: Date = Date()
+    var callTimeTicks: String?
     var phoneNumberDisplay: String = ""
     var callTimeText: String = ""
     var durationText: String = ""
@@ -35,7 +36,7 @@ struct HistoryItem: Codable, Hashable, Identifiable {
     var hasRecording: Bool = false
     var outboundCallerId: String?
     var crmStatus: String = ""
-    var id: String { "\(phoneNumber)|\(callTime.timeIntervalSince1970)" }
+    var id: String { "\(phoneNumber)|\(callTimeTicks ?? String(callTime.timeIntervalSince1970))" }
 }
 
 struct StatsRow: Codable, Hashable, Identifiable {
@@ -71,6 +72,7 @@ struct StatisticsState: Codable {
     var connectionIndex: Int = 0
     var directionIndex: Int = 0
     var customFrom: Date?
+    var retentionStart: Date?
     var customTo: Date?
     var isCustomPeriod: Bool = false
     var secondaryEnabled: Bool = false
@@ -217,6 +219,7 @@ struct SettingsFields: Codable, Equatable {
     var kommoClientId = "", kommoClientSecret = "", kommoRedirectUri = ""
     var kommoLeadSelection = false, kommoRecordingUpload = false, kommoSource = "local"
     var theme = "system", callRecording = false, webRtcDebug = false
+    var callHistoryRetentionDays: Int?
 }
 
 struct SettingsDto: Codable {
@@ -239,6 +242,8 @@ struct SettingsDto: Codable {
     var kommoClientId = "", kommoClientSecret = "", kommoRedirectUri = ""
     var kommoLeadSelection = false, kommoRecordingUpload = false, kommoSource = "local"
     var theme = "system", callRecording = false, webRtcDebug = false
+    var callHistoryRetentionDays: Int?
+    var callHistoryRetentionOptions: [Int]?
     var transportOptions: [Choice] = []
     var themeOptions: [Choice] = []
     var kommoAuthOptions: [Choice] = []
@@ -273,6 +278,7 @@ struct SettingsDto: Codable {
         f.kommoClientId = kommoClientId; f.kommoClientSecret = kommoClientSecret; f.kommoRedirectUri = kommoRedirectUri
         f.kommoLeadSelection = kommoLeadSelection; f.kommoRecordingUpload = kommoRecordingUpload; f.kommoSource = kommoSource
         f.theme = theme; f.callRecording = callRecording; f.webRtcDebug = webRtcDebug
+        f.callHistoryRetentionDays = callHistoryRetentionDays
         return f
     }
 }
@@ -280,6 +286,7 @@ struct SettingsDto: Codable {
 struct CallDetails: Codable {
     var phoneNumber = ""
     var callTime = Date()
+    var callTimeTicks: String?
     var ringbackStart: Date?
     var ringbackEnd: Date?
     var answerTime: Date?
@@ -374,6 +381,7 @@ struct UpdateCheckResult: Codable {
 struct HistoryKey: Codable {
     var phoneNumber: String
     var callTime: Date
+    var callTimeTicks: String?
 }
 
 struct LogSnapshot: Codable {

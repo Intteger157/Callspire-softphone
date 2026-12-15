@@ -472,7 +472,7 @@ final class AppState: ObservableObject {
     func openHistoryDetails(_ item: HistoryItem) {
         Task {
             do {
-                callDetails = try await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: item.phoneNumber, callTime: item.callTime), as: CallDetails.self)
+                callDetails = try await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: item.phoneNumber, callTime: item.callTime, callTimeTicks: item.callTimeTicks), as: CallDetails.self)
             } catch {
                 showError("Call details", error)
             }
@@ -480,7 +480,7 @@ final class AppState: ObservableObject {
     }
 
     func reloadCallDetails(_ d: CallDetails) async {
-        if let fresh = try? await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime), as: CallDetails.self) {
+        if let fresh = try? await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime, callTimeTicks: d.callTimeTicks), as: CallDetails.self) {
             callDetails = fresh
         }
     }
@@ -647,7 +647,7 @@ final class AppState: ObservableObject {
     func prepareRecording(_ d: CallDetails) async -> (path: String?, error: String?) {
         struct R: Codable { var filePath: String?; var error: String? }
         do {
-            let r = try await ipc.request("prepareRecording", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime), as: R.self, timeout: 60)
+            let r = try await ipc.request("prepareRecording", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime, callTimeTicks: d.callTimeTicks), as: R.self, timeout: 60)
             return (r.filePath, r.error)
         } catch {
             return (nil, error.localizedDescription)
@@ -657,8 +657,11 @@ final class AppState: ObservableObject {
     func retryKommo(_ d: CallDetails) async -> String? {
         struct R: Codable { var ok: Bool?; var error: String?; var details: CallDetails? }
         do {
-            let r = try await ipc.request("retryKommo", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime), as: R.self, timeout: 600)
-            if let fresh = r.details { callDetails = fresh }
+            let r = try await ipc.request("retryKommo", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime, callTimeTicks: d.callTimeTicks), as: R.self, timeout: 600)
+            if let fresh = r.details, let selected = callDetails, selected.phoneNumber == d.phoneNumber,
+               selected.callTime == d.callTime, selected.callTimeTicks == d.callTimeTicks {
+                callDetails = fresh
+            }
             return r.ok == true ? nil : (r.error ?? "Upload failed")
         } catch {
             return error.localizedDescription

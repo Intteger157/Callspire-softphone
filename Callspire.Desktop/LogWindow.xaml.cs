@@ -123,8 +123,8 @@ namespace Softphone
                 }
             }
             
-            // Логи из SettingsWindow с упоминанием AmoCRM
-            if (message.Contains("[SettingsWindow]", StringComparison.OrdinalIgnoreCase))
+            if (message.Contains("[SettingsPane]", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("[SettingsWindow]", StringComparison.OrdinalIgnoreCase))
             {
                 if (message.Contains("AmoCRM", StringComparison.OrdinalIgnoreCase) ||
                     message.Contains("AmoCrm", StringComparison.OrdinalIgnoreCase))

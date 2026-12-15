@@ -736,12 +736,36 @@ namespace Softphone
             }
         }
 
-        public Task<(KommoProcessCallJobStatus? Job, string? Error)> RetryKommoProcessCallAsync(KommoProcessCallRetryRequest request)
+        public async Task<(KommoProcessCallJobStatus? Job, string? Error)> RetryKommoProcessCallAsync(KommoProcessCallRetryRequest request)
         {
-            return PostKommoProcessCallWithTransientRetryAsync(
+            if (!string.IsNullOrWhiteSpace(request.JobId))
+            {
+                var current = await GetKommoProcessCallStatusAsync(request.JobId).ConfigureAwait(false);
+                if (current != null &&
+                    !string.Equals(current.Status, "failed", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(current.Status, "skipped", StringComparison.OrdinalIgnoreCase))
+                    return (current, null);
+            }
+
+            return await PostKommoProcessCallOnceAsync(
                 $"{_baseUrl}/api/kommo/process-call/retry",
                 request,
-                "RetryKommoProcessCallAsync");
+                "RetryKommoProcessCallAsync").ConfigureAwait(false);
+        }
+
+        public async Task<KommoProcessCallJobStatus?> WaitForKommoProcessCallAsync(
+            KommoProcessCallJobStatus job, int maxPolls, int intervalMs)
+        {
+            KommoProcessCallJobStatus? current = job;
+            for (int i = 0; i <= maxPolls; i++)
+            {
+                if (current?.Status?.ToLowerInvariant() is "uploaded" or "failed" or "skipped")
+                    return current;
+                if (i == maxPolls) break;
+                await Task.Delay(intervalMs).ConfigureAwait(false);
+                current = await GetKommoProcessCallStatusAsync(job.Id).ConfigureAwait(false);
+            }
+            return null;
         }
 
         private async Task<(KommoProcessCallJobStatus? Job, string? Error)> PostKommoProcessCallWithTransientRetryAsync<T>(
@@ -779,8 +803,8 @@ namespace Softphone
             try
             {
                 string json = JsonConvert.SerializeObject(request);
-                var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var resp = await _http.PostAsync(url, content).ConfigureAwait(false);
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                using var resp = await _http.PostAsync(url, content).ConfigureAwait(false);
                 string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {

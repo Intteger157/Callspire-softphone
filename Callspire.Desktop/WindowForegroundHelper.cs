@@ -878,20 +878,6 @@ namespace Softphone
 
 
 
-            var sw = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault();
-
-            if (sw != null)
-
-            {
-
-                RequestUserAttention(sw);
-
-                return;
-
-            }
-
-
-
             if (Application.Current.MainWindow is { } main)
 
                 RequestUserAttention(main);

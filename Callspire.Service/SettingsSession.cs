@@ -203,6 +203,7 @@ namespace Softphone.Service
 
             vm.Theme = Choice(SettingsViewModel.ThemeOptions, f.Theme);
             vm.CallRecording = f.CallRecording; vm.WebRtcDebug = f.WebRtcDebug;
+            if (f.CallHistoryRetentionDays is int days) vm.CallHistoryRetentionDays = days;
         }
 
         private static string StrAny(JsonElement obj, params string[] names)

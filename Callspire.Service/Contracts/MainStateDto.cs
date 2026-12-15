@@ -44,6 +44,7 @@ namespace Softphone.Service.Contracts
         /// <summary>Stable key for the row: phone number + call time ticks (used by getCallDetails / retryKommo).</summary>
         public string PhoneNumber { get; init; } = "";
         public DateTime CallTime { get; init; }
+        public string CallTimeTicks => CallTime.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public string PhoneNumberDisplay { get; init; } = "";
         public string CallTimeText { get; init; } = "";
         public string DurationText { get; init; } = "";
@@ -105,6 +106,7 @@ namespace Softphone.Service.Contracts
         public int DirectionIndex { get; init; }
         public DateTime? CustomFrom { get; init; }
         public DateTime? CustomTo { get; init; }
+        public DateTime RetentionStart { get; init; }
         public bool IsCustomPeriod { get; init; }
         public bool SecondaryEnabled { get; init; }
         public string PeriodHint { get; init; } = "";
@@ -141,11 +143,12 @@ namespace Softphone.Service.Contracts
         public static StatisticsDto From(StatisticsViewModel vm) => new()
         {
             CrmLines = BuildCrmLines(vm.Report?.Crm),
-            PeriodOptions = StatisticsViewModel.PeriodOptions,
+            PeriodOptions = vm.PeriodOptions,
             DirectionOptions = StatisticsViewModel.DirectionOptions,
             ConnectionOptions = vm.ConnectionOptions.ToList(),
             PeriodIndex = vm.PeriodIndex, ConnectionIndex = vm.ConnectionIndex, DirectionIndex = vm.DirectionIndex,
             CustomFrom = vm.CustomFrom, CustomTo = vm.CustomTo, IsCustomPeriod = vm.IsCustomPeriod,
+            RetentionStart = vm.RetentionStart,
             SecondaryEnabled = vm.SecondaryEnabled, PeriodHint = vm.PeriodHint,
             HasLegacyUnknownConnection = vm.HasLegacyUnknownConnection, HasReport = vm.Report != null,
             KpiTotal = vm.KpiTotal, KpiDirectionHint = vm.KpiDirectionHint, KpiAnswered = vm.KpiAnswered,
@@ -170,7 +173,7 @@ namespace Softphone.Service.Contracts
                 new StatsRowDto { Name = $"Attached to AmoCRM lead: {crm.LinkedToLead} / {crm.TotalCompleted}", Detail = "crmlinkedtolead" },
                 new StatsRowDto { Name = crm.SentToContact > 0 ? $"Sent to AmoCRM contact (no lead): {crm.SentToContact} / {crm.TotalCompleted}" : "Sent to AmoCRM contact (no lead): none", Detail = "crmsenttocontact" },
                 new StatsRowDto { Name = $"Local recording saved: {crm.WithRecording} / {crm.TotalCompleted}", Detail = "crmwithrecording" },
-                new StatsRowDto { Name = crm.WithRecording > 0 ? $"Sent to AmoCRM: {crm.UploadedToAmo} / {crm.WithRecording}" : "Sent to AmoCRM: — (no recordings)", Detail = "crmuploadedtoamo" },
+                new StatsRowDto { Name = $"Recordings sent to amoCRM: {crm.UploadedToAmo}", Detail = "crmuploadedtoamo" },
                 new StatsRowDto { Name = crm.RecordingNotInAmo > 0 ? $"Recording not in AmoCRM: {crm.RecordingNotInAmo} (failed {crm.UploadFailed}, cancelled {crm.UploadCancelled})" : "Recording not in AmoCRM: none", Detail = "crmrecordingnotinamo" },
             };
         }

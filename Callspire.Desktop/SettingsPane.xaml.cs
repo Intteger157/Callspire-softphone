@@ -20,8 +20,11 @@ using Softphone.AppHost;
 
 namespace Softphone
 {
-    public partial class SettingsWindow : Window
+    public partial class SettingsPane : UserControl
     {
+        private readonly MainWindow _host;
+        private bool _initialized;
+        private bool _checkingFfmpeg;
         private bool _suppressRecordingToggleEvent = false;
         private bool _updatingAppearance;
         private bool _suppressSecondaryTransportPersist;
@@ -34,6 +37,8 @@ namespace Softphone
 
         private CancellationTokenSource? _mainTurnStatusCts;
         private CancellationTokenSource? _secondaryTurnStatusCts;
+        private CancellationTokenSource? _updateWebRtcStatusCts;
+        private bool _isUpdatingWebRtcStatus;
 
         /// <summary>True when /api/kommo/status reports enabled on PBX Gateway.</summary>
         private bool _gatewayKommoModuleActive;
@@ -58,25 +63,23 @@ namespace Softphone
             {
                 _sharedWebRtcStatusService = new WebRtcStatusService();
                 _sharedWebRtcStatusService.AttachWebView(WebRtcStatusWebView);
-                _sharedWebRtcStatusService.SetParentWindow(this);
+                _sharedWebRtcStatusService.SetParentWindow(_host);
                 MainWindow.SetSharedWebRtcStatusService(_sharedWebRtcStatusService);
             }
             else
             {
-                // Если сервис уже существует, прикрепляем WebView2 из SettingsWindow
+                // Если сервис уже существует, прикрепляем WebView2 из SettingsPane
                 _sharedWebRtcStatusService.AttachWebView(WebRtcStatusWebView);
-                _sharedWebRtcStatusService.SetParentWindow(this);
+                _sharedWebRtcStatusService.SetParentWindow(_host);
             }
             
             return _sharedWebRtcStatusService;
         }
 
-        public SettingsWindow()
+        public SettingsPane(MainWindow host)
         {
+            _host = host;
             InitializeComponent();
-
-            // Centralized Win10/Wpf vs Win11/DWM native appearance.
-            NativeWindowAppearanceManager.Attach(this);
             
             // Убеждаемся, что поля доступны для редактирования
             if (SipServerTextBox != null)
@@ -110,16 +113,8 @@ namespace Softphone
             // Откладываем инициализацию WebRTC до перехода на вкладку Advanced
             // WebRTC инициализируется только при клике на AdvancedButton
             
-            // Подписываемся на события статуса из MainWindow после загрузки окна
-            Loaded += SettingsWindow_Loaded;
-            Activated += SettingsWindow_Activated;
-            
-            // Выделяем кнопку Connection при загрузке окна
-            Loaded += (s, e) =>
-            {
-                UpdateButtonSelection(ConnectionButton);
-            };
-            
+            UpdateButtonSelection(ConnectionButton);
+
             // Обновляем статус WebRTC при изменении чекбокса (только если WebRTC уже инициализирован)
             UseWebRtcCheckBox.Checked += (s, e) => 
             {
@@ -179,12 +174,6 @@ namespace Softphone
                         WebRtcWsUriTextBox.Text = "wss://";
                     }
                 }
-            };
-
-            // Initialize TURN status UI once we have loaded settings into the fields.
-            Loaded += (_, __) =>
-            {
-                ScheduleTurnStatusCheck(isMain: true);
             };
 
             // Auto-prefill "wss://" for the per-connection WebSocket URI fields.
@@ -267,20 +256,20 @@ namespace Softphone
                         if (isMain)
                         {
                             var builtUri = await Dispatcher.InvokeAsync(() => BuildTurnUriFromUi(isMain: true));
-                            MainWindow.Log($"[SettingsWindow][TURN] ScheduleTurnStatusCheck: builtUri='{builtUri ?? "<null>"}'");
+                            MainWindow.Log($"[SettingsPane][TURN] ScheduleTurnStatusCheck: builtUri='{builtUri ?? "<null>"}'");
                             await UpdateTurnStatusAsync(isMain: true, builtUri, cts.Token);
                         }
                     }
                     catch (OperationCanceledException) { }
                     catch (Exception ex)
                     {
-                        MainWindow.Log($"[SettingsWindow][TURN] ScheduleTurnStatusCheck error: {ex.Message}");
+                        MainWindow.Log($"[SettingsPane][TURN] ScheduleTurnStatusCheck error: {ex.Message}");
                     }
                 }, cts.Token);
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow][TURN] ScheduleTurnStatusCheck setup error: {ex.Message}");
+                MainWindow.Log($"[SettingsPane][TURN] ScheduleTurnStatusCheck setup error: {ex.Message}");
             }
         }
 
@@ -291,7 +280,7 @@ namespace Softphone
             string? input = MainTurnUriTextBox?.Text?.Trim();
             if (string.IsNullOrWhiteSpace(input))
             {
-                MainWindow.Log("[SettingsWindow][TURN] BuildTurnUriFromUi: empty input");
+                MainWindow.Log("[SettingsPane][TURN] BuildTurnUriFromUi: empty input");
                 return null;
             }
 
@@ -305,7 +294,7 @@ namespace Softphone
             var parsed = ParseTurnLike(input);
             if (string.IsNullOrWhiteSpace(parsed.Host))
             {
-                MainWindow.Log($"[SettingsWindow][TURN] BuildTurnUriFromUi: parsed host is empty for input='{input}'");
+                MainWindow.Log($"[SettingsPane][TURN] BuildTurnUriFromUi: parsed host is empty for input='{input}'");
                 return null;
             }
 
@@ -323,7 +312,7 @@ namespace Softphone
 
             string scheme = tls ? "turns" : "turn";
             string built = $"{scheme}:{parsed.Host}:{port}?transport={transport}";
-            MainWindow.Log($"[SettingsWindow][TURN] BuildTurnUriFromUi: input='{input}', built='{built}', tls={tls}, transport={transport}");
+            MainWindow.Log($"[SettingsPane][TURN] BuildTurnUriFromUi: input='{input}', built='{built}', tls={tls}, transport={transport}");
             return built;
         }
 
@@ -365,7 +354,7 @@ namespace Softphone
 
         private async Task UpdateTurnStatusAsync(bool isMain, string? turnUri, CancellationToken ct)
         {
-            MainWindow.Log($"[SettingsWindow][TURN] UpdateTurnStatusAsync: uri='{turnUri ?? "<null>"}'");
+            MainWindow.Log($"[SettingsPane][TURN] UpdateTurnStatusAsync: uri='{turnUri ?? "<null>"}'");
             await Dispatcher.InvokeAsync(() =>
             {
                 SetTurnStatusUi(isMain, string.IsNullOrWhiteSpace(turnUri) ? "Not configured" : "Checking...",
@@ -378,7 +367,7 @@ namespace Softphone
                 return;
 
             var result = await ProbeTurnAsync(turnUri, ct);
-            MainWindow.Log($"[SettingsWindow][TURN] UpdateTurnStatusAsync result: kind={result.Kind}, message='{result.Message ?? ""}'");
+            MainWindow.Log($"[SettingsPane][TURN] UpdateTurnStatusAsync result: kind={result.Kind}, message='{result.Message ?? ""}'");
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -499,57 +488,57 @@ namespace Softphone
                 tlsCb.IsChecked = parsed.Scheme == "turns";
         }
 
-        private void SettingsWindow_Loaded(object sender, RoutedEventArgs e)
+        internal void RefreshOnOpen()
         {
-            UpdateConnectionStatus();
-            UpdateConnection2Status(); // Обновляем статус второго подключения при загрузке
-
-            // Owner часто не задан (немодальный Show без Owner) — берём главное приложения
-            if (TryGetMainWindow() is MainWindow mainWindow)
+            if (!_initialized)
             {
-                mainWindow.OnConnectionStatusChanged += UpdateConnectionStatusFromMainWindow;
-
-                // Подписываемся на события WebRTC для динамического обновления статуса
-                if (WebRtcService.Main != null)
-                {
-                    WebRtcService.Main.Event += OnWebRtcEvent;
-                }
-                if (WebRtcService.Secondary != null)
-                {
-                    WebRtcService.Secondary.Event += OnWebRtcEvent;
-                }
+                _initialized = true;
+                _host.OnConnectionStatusChanged += UpdateConnectionStatusFromMainWindow;
+                _host.Activated += Host_Activated;
+                _host.Closed += Host_Closed;
+                WebRtcService.Main.Event += OnWebRtcEvent;
+                WebRtcService.Secondary.Event += OnWebRtcEvent;
+                LoadSettings();
+                ScheduleTurnStatusCheck(isMain: true);
             }
 
-            // Загружаем настройки после полной загрузки окна
-            // Это гарантирует, что все UI элементы инициализированы
-            LoadSettings();
-
-            // Gateway Kommo status is prefetched on app startup — apply cache so Connection source
-            // is visible on Integrations without waiting for a manual tab refresh.
+            UpdateConnectionStatus();
+            UpdateConnection2Status();
             SyncKommoGatewayModuleFromMain();
         }
 
-        /// <summary>
-        /// Главное окно: <see cref="OpenSettingsWindow"/> открывает настройки немодально и не задаёт <see cref="Window.Owner"/>,
-        /// поэтому ориентироваться только на Owner нельзя — статус и подписки «молча» ломались.
-        /// </summary>
-        private MainWindow? TryGetMainWindow()
+        private MainWindow TryGetMainWindow() => _host;
+
+        private void Host_Activated(object? sender, EventArgs e)
         {
-            if (Owner is MainWindow owned)
-                return owned;
-            if (Application.Current?.MainWindow is MainWindow appMain)
-                return appMain;
-            return Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault();
-        }
-        
-        private void SettingsWindow_Activated(object? sender, EventArgs e)
-        {
-            // Обновляем статус подключения при активации окна
-            // Это гарантирует, что статус всегда актуален, когда пользователь открывает настройки
+            if (!IsVisible) return;
             UpdateConnectionStatus();
             UpdateConnection2Status();
+            if (GeneralSettingsView.IsVisible)
+                _ = RefreshFfmpegWarningAsync();
         }
-        
+
+        private void GeneralSettingsView_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (GeneralSettingsView.IsVisible)
+                _ = RefreshFfmpegWarningAsync();
+        }
+
+        private async Task RefreshFfmpegWarningAsync()
+        {
+            if (_checkingFfmpeg) return;
+            _checkingFfmpeg = true;
+            try
+            {
+                var ffmpeg = await Task.Run(FfmpegHelper.FindFfmpegPath);
+                FfmpegWarning.Visibility = ffmpeg == null ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally
+            {
+                _checkingFfmpeg = false;
+            }
+        }
+
         private void OnWebRtcEvent(WebRtcEventDto dto)
         {
             // Обновляем статусы при событиях WebRTC (registered, ws_connected, etc.)
@@ -811,81 +800,19 @@ namespace Softphone
             AboutSettingsView.Visibility = Visibility.Collapsed;
 
             view.Visibility = Visibility.Visible;
-            
-            // Загружаем настройки при переключении на Advanced
-            if (view == AdvancedSettingsView)
-            {
-                LoadGeneralSettings();
-                
-                // Сначала пытаемся получить сервис из MainWindow, если он еще не инициализирован локально
-                if (_sharedWebRtcStatusService == null)
-                {
-                    _sharedWebRtcStatusService = MainWindow.GetSharedWebRtcStatusService();
-                }
-                
-                // Если WebRTC сервис уже инициализирован, восстанавливаем текущий статус сразу
-                if (_sharedWebRtcStatusService != null)
-                {
-                    // Восстанавливаем текущий статус из сервиса синхронно (без задержки)
-                    var currentStatus = _sharedWebRtcStatusService.CurrentStatus;
-                    
-                    // Обновляем статус сразу, до подписки на события
-                    UpdateWebRtcStatusDisplay(currentStatus);
-                    
-                    // Подписываемся на изменения статуса, если еще не подписаны
-                    if (_webRtcStatusService == null)
-                    {
-                        _webRtcStatusService = _sharedWebRtcStatusService;
-                        _webRtcStatusService.OnStatusChanged += UpdateWebRtcStatusDisplay;
-                    }
-                    
-                    // НЕ запускаем автоматическую проверку при открытии вкладки
-                    // Проверка запускается только по кнопке "Test Connection"
-                    MainWindow.Log($"[SettingsWindow] ShowView: Restored WebRTC status: {currentStatus}");
-                }
-                else
-                {
-                    // Если сервис не инициализирован, проверяем настройки и показываем соответствующий статус
-                    bool useWebRtc = UseWebRtcCheckBox?.IsChecked ?? false;
-                    string wsUri = WebRtcWsUriTextBox?.Text?.Trim() ?? "";
-                    
-                    if (!useWebRtc)
-                    {
-                        WebRtcStatusTextBlock.Text = "WebRTC Status: Disabled";
-                        WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
-                    }
-                    else if (string.IsNullOrWhiteSpace(wsUri) || wsUri == "wss://")
-                    {
-                        WebRtcStatusTextBlock.Text = "WebRTC Status: Not configured (WebSocket URI missing or invalid)";
-                        WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentRedBrush");
-                    }
-                    else
-                    {
-                        // Если WebRTC включен и URI указан, но сервис еще не создан,
-                        // возможно подключение еще инициализируется при старте приложения
-                        // Показываем "Connecting..." вместо "Not configured"
-                        WebRtcStatusTextBlock.Text = "WebRTC Status: Connecting...";
-                        WebRtcStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
-                    }
-                }
-            }
+            SectionScroll.ScrollToTop();
         }
+
+        private Button? _selectedSectionButton;
+
+        internal void FocusSelectedSection() => _selectedSectionButton?.Focus();
         
         private void UpdateButtonSelection(Button selectedButton)
         {
-            foreach (var button in new[] { ConnectionButton, AudioButton, GeneralButton, AppearanceButton,
+            _selectedSectionButton = selectedButton;
+            foreach (var button in new[] { ConnectionButton, GeneralButton, AudioButton, AppearanceButton,
                                             AdvancedButton, IntegrationsButton, AboutButton })
-            {
-                button.Background = Brushes.Transparent;
-                button.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
-            }
-
-            // Выделяем выбранную кнопку
-            if (selectedButton != null)
-            {
-                selectedButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
-                selectedButton.Foreground = System.Windows.Media.Brushes.White;
-            }
+                button.Tag = button == selectedButton ? "Selected" : null;
         }
 
         private void ConnectionButton_Click(object sender, RoutedEventArgs e) => ShowConnectionSettings();
@@ -930,6 +857,14 @@ namespace Softphone
         {
             try
             {
+                var general = AppDataHelper.LoadSettingsOrNew();
+                _savedHistoryRetentionDays = CallHistoryRetention.Normalize(general.CallHistoryRetentionDays);
+                if (HistoryRetentionComboBox.Items.Count == 0)
+                    foreach (int days in CallHistoryRetention.Options)
+                        HistoryRetentionComboBox.Items.Add(new ComboBoxItem { Content = $"{days} days", Tag = days });
+                HistoryRetentionComboBox.SelectedItem = HistoryRetentionComboBox.Items.Cast<ComboBoxItem>()
+                    .First(item => Equals(item.Tag, _savedHistoryRetentionDays));
+
                 if (File.Exists(AppDataHelper.GetSettingsFilePath()))
                 {
                     string json = File.ReadAllText(AppDataHelper.GetSettingsFilePath());
@@ -953,9 +888,40 @@ namespace Softphone
                 System.Diagnostics.Debug.WriteLine($"LoadGeneralSettingsForGeneralTab: Error - {ex.Message}");
             }
         }
+
+        private int _savedHistoryRetentionDays = CallHistoryRetention.DefaultDays;
+
+        private void HistoryRetention_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SaveHistoryRetentionButton != null)
+                SaveHistoryRetentionButton.IsEnabled =
+                    HistoryRetentionComboBox.SelectedItem is ComboBoxItem { Tag: int days } && days != _savedHistoryRetentionDays;
+        }
+
+        private void SaveHistoryRetention_Click(object sender, RoutedEventArgs e)
+        {
+            if (HistoryRetentionComboBox.SelectedItem is not ComboBoxItem { Tag: int days } || days == _savedHistoryRetentionDays)
+                return;
+
+            try
+            {
+                AppDataHelper.UpdateSettings(settings => settings.CallHistoryRetentionDays = days);
+                CallHistoryService.Instance.SetRetentionDays(days);
+                _savedHistoryRetentionDays = days;
+                SaveHistoryRetentionButton.IsEnabled = false;
+                (Application.Current.MainWindow as MainWindow)?.OnCallHistoryRetentionChanged();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Log($"[Settings] Call history retention save failed: {ex.Message}");
+                CustomMessageBox.Show("Could not save the call history setting.", "Save failed",
+                    MessageBoxButton.OK, MessageBoxImage.Error, _host);
+            }
+        }
         
         private void LoadIntegrationsSettings()
         {
+            ShowKommoConnectionIssue(_host.KommoConnectionIssue);
             try
             {
                 SyncKommoGatewayModuleFromMain(refreshFromGateway: false);
@@ -1100,6 +1066,12 @@ namespace Softphone
                 System.Diagnostics.Debug.WriteLine($"LoadIntegrationsSettings: Error - {ex.Message}");
             }
         }
+
+        internal void ShowKommoConnectionIssue(string? message)
+        {
+            KommoConnectionIssueTextBlock.Text = message;
+            KommoConnectionIssueTextBlock.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+        }
         
         /// <summary>
         /// Проверяет и обновляет статус подключения Kommo
@@ -1120,37 +1092,37 @@ namespace Softphone
                         string json = File.ReadAllText(settingsPath);
                         var settings = JsonConvert.DeserializeObject<AppSettings>(json);
                         authMode = settings?.AmoCrmAuthMode ?? "manual";
-                        MainWindow.Log($"[SettingsWindow] CheckAmoCrmConnectionStatus: authMode={authMode}, EnableIntegration={settings?.EnableAmoCrmIntegration ?? false}");
+                        MainWindow.Log($"[SettingsPane] CheckAmoCrmConnectionStatus: authMode={authMode}, EnableIntegration={settings?.EnableAmoCrmIntegration ?? false}");
                     }
                 }
                 catch (Exception ex)
                 {
-                    MainWindow.Log($"[SettingsWindow] CheckAmoCrmConnectionStatus: Error reading settings: {ex.Message}");
+                    MainWindow.Log($"[SettingsPane] CheckAmoCrmConnectionStatus: Error reading settings: {ex.Message}");
                 }
                 
                 // КРИТИЧНО: Проверяем реальный статус AmoCRM сервиса, а не WebRTC/SIP подключение
                 if (mainWindow != null)
                 {
                     isAmoCrmInitialized = mainWindow.IsAmoCrmServiceInitialized();
-                    MainWindow.Log($"[SettingsWindow] CheckAmoCrmConnectionStatus: IsAmoCrmServiceInitialized={isAmoCrmInitialized}");
+                    MainWindow.Log($"[SettingsPane] CheckAmoCrmConnectionStatus: IsAmoCrmServiceInitialized={isAmoCrmInitialized}");
                     
                     // Для OAuth показываем "Authorized/Not authorized", для Manual Token - "Connected/Not connected"
                     if (isAmoCrmInitialized)
                     {
                         string statusText = authMode == "oauth" ? "Authorized" : "Connected";
-                        MainWindow.Log($"[SettingsWindow] CheckAmoCrmConnectionStatus: Setting status to '{statusText}' (AmoCRM initialized)");
+                        MainWindow.Log($"[SettingsPane] CheckAmoCrmConnectionStatus: Setting status to '{statusText}' (AmoCRM initialized)");
                         UpdateAmoCrmStatus(statusText, true);
                     }
                     else
                     {
                         string statusText = authMode == "oauth" ? "Not authorized" : "Not connected";
-                        MainWindow.Log($"[SettingsWindow] CheckAmoCrmConnectionStatus: Setting status to '{statusText}' (AmoCRM not initialized)");
+                        MainWindow.Log($"[SettingsPane] CheckAmoCrmConnectionStatus: Setting status to '{statusText}' (AmoCRM not initialized)");
                         UpdateAmoCrmStatus(statusText, false);
                     }
                 }
                 else
                 {
-                    MainWindow.Log("[SettingsWindow] CheckAmoCrmConnectionStatus: MainWindow is null");
+                    MainWindow.Log("[SettingsPane] CheckAmoCrmConnectionStatus: MainWindow is null");
                     try
                     {
                         string settingsPath = AppDataHelper.GetSettingsFilePath();
@@ -1168,7 +1140,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] CheckAmoCrmConnectionStatus: Exception: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] CheckAmoCrmConnectionStatus: Exception: {ex.Message}");
                 string authMode = "manual";
                 try
                 {
@@ -1210,12 +1182,12 @@ namespace Softphone
                     string json = File.ReadAllText(settingsPath);
                     var settings = JsonConvert.DeserializeObject<AppSettings>(json);
                     isOAuth = settings?.AmoCrmAuthMode == "oauth";
-                    MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: Determined authMode from settings: {(isOAuth ? "oauth" : "manual")}");
+                    MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: Determined authMode from settings: {(isOAuth ? "oauth" : "manual")}");
                 }
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: Error reading settings, using button tags: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: Error reading settings, using button tags: {ex.Message}");
                 
                 // Fallback: проверяем Tag кнопок если настройки не удалось прочитать
                 if (AmoCrmAuthModeOAuthButton != null && AmoCrmAuthModeOAuthButton.Tag is string oauthTag)
@@ -1228,7 +1200,7 @@ namespace Softphone
                 }
             }
             
-            MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: statusText='{statusText}', isConnected={isConnected}, isOAuth={isOAuth}");
+            MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: statusText='{statusText}', isConnected={isConnected}, isOAuth={isOAuth}");
             
             if (isOAuth)
             {
@@ -1250,30 +1222,30 @@ namespace Softphone
                     {
                         AmoCrmOAuthStatusTextBlock.Text = "Authorized";
                         AmoCrmOAuthStatusTextBlock.Foreground = new SolidColorBrush(Color.FromRgb(76, 175, 80)); // Green
-                        MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: Set OAuth status to 'Authorized' (green)");
+                        MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: Set OAuth status to 'Authorized' (green)");
                     }
                     else if (statusText == "Connecting..." || statusText == "Authorizing...")
                     {
                         AmoCrmOAuthStatusTextBlock.Text = "Authorizing...";
                         AmoCrmOAuthStatusTextBlock.Foreground = new SolidColorBrush(Color.FromRgb(255, 193, 7)); // Yellow
-                        MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: Set OAuth status to 'Authorizing...' (yellow)");
+                        MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: Set OAuth status to 'Authorizing...' (yellow)");
                     }
                     else if (statusText.StartsWith("Error"))
                     {
                         AmoCrmOAuthStatusTextBlock.Text = "Authorization failed";
                         AmoCrmOAuthStatusTextBlock.Foreground = new SolidColorBrush(Color.FromRgb(244, 67, 54)); // Red
-                        MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: Set OAuth status to 'Authorization failed' (red)");
+                        MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: Set OAuth status to 'Authorization failed' (red)");
                     }
                     else
                     {
                         AmoCrmOAuthStatusTextBlock.Text = "Not authorized";
                         AmoCrmOAuthStatusTextBlock.Foreground = new SolidColorBrush(Color.FromRgb(106, 106, 106)); // Gray
-                        MainWindow.Log($"[SettingsWindow] UpdateAmoCrmStatus: Set OAuth status to 'Not authorized' (gray), statusText was: '{statusText}'");
+                        MainWindow.Log($"[SettingsPane] UpdateAmoCrmStatus: Set OAuth status to 'Not authorized' (gray), statusText was: '{statusText}'");
                     }
                 }
                 else
                 {
-                    MainWindow.Log("[SettingsWindow] UpdateAmoCrmStatus: AmoCrmOAuthStatusTextBlock is null!");
+                    MainWindow.Log("[SettingsPane] UpdateAmoCrmStatus: AmoCrmOAuthStatusTextBlock is null!");
                 }
             }
             else
@@ -1534,7 +1506,7 @@ namespace Softphone
                 "Call Recording Disabled",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information,
-                this);
+                _host);
         }
 
         private void PersistKommoRecordingUploadSourceFromUi(AppSettings settings)
@@ -1636,7 +1608,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] RefreshKommoGatewayModuleStatus error: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] RefreshKommoGatewayModuleStatus error: {ex.Message}");
             }
 
             await Dispatcher.InvokeAsync(() => ApplyKommoGatewayModuleUi(kommoStatus));
@@ -1694,11 +1666,11 @@ namespace Softphone
                 var settings = AppDataHelper.LoadSettingsOrNew();
                 settings.EnableAmoCrmLeadSelection = EnableAmoCrmLeadSelectionCheckBox.IsChecked ?? false;
                 AppDataHelper.SaveSettings(settings);
-                MainWindow.Log($"[SettingsWindow] Manual lead selection saved: {settings.EnableAmoCrmLeadSelection}");
+                MainWindow.Log($"[SettingsPane] Manual lead selection saved: {settings.EnableAmoCrmLeadSelection}");
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] SaveAmoCrmLeadSelectionToggle error: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] SaveAmoCrmLeadSelectionToggle error: {ex.Message}");
             }
         }
 
@@ -1740,7 +1712,7 @@ namespace Softphone
                 // Сохраняем настройки (токен и домен остаются в файле)
                 AppDataHelper.SaveSettings(settings);
                 
-                MainWindow.Log($"[SettingsWindow] Kommo integration toggle saved: {settings.EnableAmoCrmIntegration}, source={settings.AmoCrmConnectionSource ?? "auto"}");
+                MainWindow.Log($"[SettingsPane] Kommo integration toggle saved: {settings.EnableAmoCrmIntegration}, source={settings.AmoCrmConnectionSource ?? "auto"}");
 
                 var freshSettings = AppDataHelper.LoadSettingsOrNew();
                 var mainWindowForInit = Application.Current.MainWindow as MainWindow;
@@ -1770,13 +1742,13 @@ namespace Softphone
                     {
                         if (mainWindowForInit != null)
                         {
-                            MainWindow.Log($"[SettingsWindow] Initializing AmoCRM service (authMode={authMode}, hasManualToken={hasManualToken}, hasOAuth={hasOAuth}, source=local)");
+                            MainWindow.Log($"[SettingsPane] Initializing AmoCRM service (authMode={authMode}, hasManualToken={hasManualToken}, hasOAuth={hasOAuth}, source=local)");
                             mainWindowForInit.InitializeAmoCrmService(freshSettings);
                         }
                     }
                     else
                     {
-                        MainWindow.Log($"[SettingsWindow] Cannot initialize AmoCRM: missing required credentials (subdomain={!string.IsNullOrEmpty(freshSettings.AmoCrmSubdomain)}, manualToken={hasManualToken}, oauth={hasOAuth})");
+                        MainWindow.Log($"[SettingsPane] Cannot initialize AmoCRM: missing required credentials (subdomain={!string.IsNullOrEmpty(freshSettings.AmoCrmSubdomain)}, manualToken={hasManualToken}, oauth={hasOAuth})");
                         UpdateAmoCrmStatus("Not configured", false);
                     }
                 }
@@ -1785,7 +1757,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Error saving Kommo integration toggle: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Error saving Kommo integration toggle: {ex.Message}");
             }
         }
         
@@ -1875,7 +1847,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Error switching auth mode: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Error switching auth mode: {ex.Message}");
             }
         }
         
@@ -1969,7 +1941,7 @@ namespace Softphone
                     }
                 }
                 
-                MainWindow.Log("[SettingsWindow] Starting OAuth authorization...");
+                MainWindow.Log("[SettingsPane] Starting OAuth authorization...");
                 
                 // КРИТИЧНО: Захватываем ВСЕ значения из UI-элементов ДО ConfigureAwait(false),
                 // потому что после ConfigureAwait(false) мы можем оказаться на фоновом потоке
@@ -1996,7 +1968,7 @@ namespace Softphone
                 
                 if (string.IsNullOrEmpty(code))
                 {
-                    MainWindow.Log("[SettingsWindow] OAuth authorization failed or was cancelled");
+                    MainWindow.Log("[SettingsPane] OAuth authorization failed or was cancelled");
                     
                     // Обновляем UI асинхронно, не блокируя
                     await Dispatcher.InvokeAsync(() =>
@@ -2012,13 +1984,13 @@ namespace Softphone
                     return;
                 }
                 
-                MainWindow.Log($"[SettingsWindow] Authorization code received, exchanging for tokens...");
+                MainWindow.Log($"[SettingsPane] Authorization code received, exchanging for tokens...");
                 
                 // Обмениваем code на токены
                 // Для OAuth subdomain извлекается из referer (обязательный параметр после авторизации)
                 if (string.IsNullOrEmpty(referer))
                 {
-                    MainWindow.Log("[SettingsWindow] Referer not found in OAuth response - cannot determine subdomain");
+                    MainWindow.Log("[SettingsPane] Referer not found in OAuth response - cannot determine subdomain");
                     
                     // Обновляем UI асинхронно, не блокируя
                     await Dispatcher.InvokeAsync(() =>
@@ -2048,7 +2020,7 @@ namespace Softphone
                     subdomainForTokenExchange = refererDomain;
                 }
                 
-                MainWindow.Log($"[SettingsWindow] Extracted subdomain from referer: {subdomainForTokenExchange}");
+                MainWindow.Log($"[SettingsPane] Extracted subdomain from referer: {subdomainForTokenExchange}");
                 
                 var (accessToken, refreshToken, expiresIn) = await oauthService.ExchangeCodeForTokensAsync(
                     subdomainForTokenExchange,
@@ -2060,7 +2032,7 @@ namespace Softphone
                 
                 if (string.IsNullOrEmpty(accessToken))
                 {
-                    MainWindow.Log("[SettingsWindow] Failed to exchange authorization code for tokens");
+                    MainWindow.Log("[SettingsPane] Failed to exchange authorization code for tokens");
                     
                     // Обновляем UI асинхронно, не блокируя
                     await Dispatcher.InvokeAsync(() =>
@@ -2128,19 +2100,19 @@ namespace Softphone
                     try
                     {
                         AppDataHelper.SaveSettings(settings);
-                        MainWindow.Log($"[SettingsWindow] OAuth tokens saved to file: {settingsPath}");
-                        MainWindow.Log($"[SettingsWindow] Access token encrypted: {!string.IsNullOrEmpty(settings.AmoCrmOAuthAccessTokenEncrypted)}");
-                        MainWindow.Log($"[SettingsWindow] Refresh token encrypted: {!string.IsNullOrEmpty(settings.AmoCrmOAuthRefreshTokenEncrypted)}");
-                        MainWindow.Log($"[SettingsWindow] Token expires at: {settings.AmoCrmOAuthTokenExpiresAt}");
+                        MainWindow.Log($"[SettingsPane] OAuth tokens saved to file: {settingsPath}");
+                        MainWindow.Log($"[SettingsPane] Access token encrypted: {!string.IsNullOrEmpty(settings.AmoCrmOAuthAccessTokenEncrypted)}");
+                        MainWindow.Log($"[SettingsPane] Refresh token encrypted: {!string.IsNullOrEmpty(settings.AmoCrmOAuthRefreshTokenEncrypted)}");
+                        MainWindow.Log($"[SettingsPane] Token expires at: {settings.AmoCrmOAuthTokenExpiresAt}");
                     }
                     catch (Exception ex)
                     {
-                        MainWindow.Log($"[SettingsWindow] Error saving OAuth tokens to file: {ex.Message}");
+                        MainWindow.Log($"[SettingsPane] Error saving OAuth tokens to file: {ex.Message}");
                         throw;
                     }
                 }).ConfigureAwait(false);
                 
-                MainWindow.Log("[SettingsWindow] OAuth tokens saved successfully");
+                MainWindow.Log("[SettingsPane] OAuth tokens saved successfully");
                 
                 // Обновляем UI в UI потоке асинхронно, не блокируя
                 await Dispatcher.InvokeAsync(() =>
@@ -2175,22 +2147,16 @@ namespace Softphone
                     });
                 }, TaskContinuationOptions.OnlyOnRanToCompletion);
                 
-                // Выводим SettingsWindow на передний план, чтобы пользователь увидел обновлённый статус.
-                // Модальный диалог (CustomMessageBox) НЕ используем — он появляется ЗА окном браузера
-                // и блокирует интерфейс, пока пользователь не закроет браузер и не нажмёт OK.
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    this.Activate();
-                    this.Topmost = true;
-                    this.Topmost = false;
-                    this.Focus();
-                    MainWindow.Log("[SettingsWindow] OAuth authorization completed, window activated");
+                    if (IsVisible)
+                        WindowForegroundHelper.RequestUserAttention(_host);
                 });
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Error during OAuth authorization: {ex.Message}");
-                MainWindow.Log($"[SettingsWindow] Stack trace: {ex.StackTrace}");
+                MainWindow.Log($"[SettingsPane] Error during OAuth authorization: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Stack trace: {ex.StackTrace}");
                 
                 // Обновляем UI асинхронно, не блокируя
                 await Dispatcher.InvokeAsync(() =>
@@ -2294,7 +2260,7 @@ namespace Softphone
                 // Сохраняем настройки
                 AppDataHelper.SaveSettings(settings);
                 
-                MainWindow.Log("[SettingsWindow] Kommo settings saved successfully");
+                MainWindow.Log("[SettingsPane] Kommo settings saved successfully");
                 
                 // Обновляем статус на "Connecting..."
                 UpdateAmoCrmStatus("Connecting...", false);
@@ -2318,9 +2284,9 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Error saving Kommo settings: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Error saving Kommo settings: {ex.Message}");
                 CustomMessageBox.Show($"Error saving Kommo settings:\n\n{ex.Message}", 
-                    "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                    "Error", MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
         }
         
@@ -2337,7 +2303,7 @@ namespace Softphone
                     "Clear Kommo Settings",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning,
-                    this);
+                    _host);
                 
                 if (result != MessageBoxResult.Yes)
                 {
@@ -2431,7 +2397,7 @@ namespace Softphone
                 string updatedJson = JsonConvert.SerializeObject(settings, Formatting.Indented);
                 File.WriteAllText(settingsPath, updatedJson);
                 
-                MainWindow.Log("[SettingsWindow] Kommo settings cleared");
+                MainWindow.Log("[SettingsPane] Kommo settings cleared");
                 
                 // Отключаем Kommo сервис
                 var mainWindow = Application.Current.MainWindow as MainWindow;
@@ -2492,13 +2458,13 @@ namespace Softphone
                 string clearedSettingsJson = JsonConvert.SerializeObject(settings, Formatting.Indented);
                 File.WriteAllText(settingsPath, clearedSettingsJson);
                 
-                MainWindow.Log("[SettingsWindow] AmoCRM settings cleared successfully");
+                MainWindow.Log("[SettingsPane] AmoCRM settings cleared successfully");
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Error clearing Kommo settings: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Error clearing Kommo settings: {ex.Message}");
                 CustomMessageBox.Show($"Error clearing Kommo settings:\n\n{ex.Message}", 
-                    "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                    "Error", MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
         }
 
@@ -2542,7 +2508,7 @@ namespace Softphone
             {
                 LoadAppearanceSettings();
                 CustomMessageBox.Show($"Could not save your appearance settings.\n\n{ex.Message}",
-                    "Appearance", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                    "Appearance", MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
             finally
             {
@@ -2570,7 +2536,7 @@ namespace Softphone
                             "Recording Not Available",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information,
-                            this);
+                            _host);
 
                         _suppressRecordingToggleEvent = true;
                         EnableCallRecordingCheckBox.IsChecked = false;
@@ -2668,20 +2634,48 @@ namespace Softphone
             catch (Exception ex)
             {
                 CustomMessageBox.Show($"Error opening recordings folder: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                    MessageBoxButton.OK, MessageBoxImage.Warning, _host);
             }
         }
 
         private void AdvancedButton_Click(object sender, RoutedEventArgs e)
         {
             UpdateButtonSelection(AdvancedButton);
-            
-            // Получаем или создаем общий WebRTC сервис ПЕРЕД вызовом ShowView,
-            // чтобы статус мог быть восстановлен сразу при открытии вкладки
-            GetOrCreateSharedWebRtcService();
-            
             ShowView(AdvancedSettingsView);
-            // LoadGeneralSettings уже вызывается в ShowView, не нужно вызывать дважды
+            SupportDiagnosticsStatus.Visibility = Visibility.Collapsed;
+        }
+
+        private void CopySupportDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var settings = AppDataHelper.LoadSettingsOrNew();
+                string primaryTransport = MainWindow.ShouldUseWebRtcForConnection(secondary: false) ? "WebRTC" : "SIP";
+                string integration = settings.EnableAmoCrmIntegration ? "Enabled" : "Disabled";
+                Clipboard.SetText($"Callspire Softphone {UpdateService.GetCurrentVersion()}\r\n" +
+                                  $"Windows {Environment.OSVersion.Version} ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})\r\n" +
+                                  $"Primary transport: {primaryTransport}\r\nKommo integration: {integration}");
+                SupportDiagnosticsStatus.Text = "Diagnostics copied.";
+            }
+            catch (Exception ex)
+            {
+                MainWindow.Log($"[SettingsPane] Could not copy diagnostics: {ex.Message}");
+                SupportDiagnosticsStatus.Text = "Could not copy diagnostics. Try again.";
+            }
+
+            SupportDiagnosticsStatus.Visibility = Visibility.Visible;
+        }
+
+        private void OpenSupportLogs_Click(object sender, RoutedEventArgs e) => _host.ShowLogs();
+
+        private void ProvisionConnection_Click(object sender, RoutedEventArgs e) => _host.OpenProvisioning();
+
+        internal void ReloadAfterProvisioning()
+        {
+            LoadSettings();
+            if (IntegrationsSettingsView.IsVisible)
+                LoadIntegrationsSettings();
+            RefreshOnOpen();
         }
 
         private void IntegrationsButton_Click(object sender, RoutedEventArgs e) => ShowIntegrationsSettings();
@@ -2700,7 +2694,7 @@ namespace Softphone
             {
                 Dispatcher.Invoke(() =>
                 {
-                    MainWindow.Log("[SettingsWindow] IntegrationsButton_Click: First status check (500ms delay)");
+                    MainWindow.Log("[SettingsPane] IntegrationsButton_Click: First status check (500ms delay)");
                     CheckAmoCrmConnectionStatus();
                     CheckMikoPbxCdrConnectionStatus();
                 });
@@ -2711,7 +2705,7 @@ namespace Softphone
             {
                 Dispatcher.Invoke(() =>
                 {
-                    MainWindow.Log("[SettingsWindow] IntegrationsButton_Click: Second status check (2000ms delay)");
+                    MainWindow.Log("[SettingsPane] IntegrationsButton_Click: Second status check (2000ms delay)");
                     CheckAmoCrmConnectionStatus();
                     CheckMikoPbxCdrConnectionStatus();
                 });
@@ -2735,7 +2729,7 @@ namespace Softphone
                 CheckForUpdatesButton.IsEnabled = false;
                 CheckForUpdatesButton.Content = "Checking...";
                 
-                MainWindow.Log("[SettingsWindow] Manual update check initiated");
+                MainWindow.Log("[SettingsPane] Manual update check initiated");
                 
                 var updateBundle = await UpdateService.CheckGitHubAsync(forceCheck: true);
                 string currentVersion = UpdateService.GetCurrentVersion();
@@ -2758,7 +2752,7 @@ namespace Softphone
                     }
 
                     var updateWindow = new UpdateAvailableWindow(updateBundle, currentVersion);
-                    WindowWorkAreaHelper.CenterOverHost(updateWindow, this);
+                    WindowWorkAreaHelper.CenterOverHost(updateWindow, _host);
                     updateWindow.Show();
                     try
                     {
@@ -2770,84 +2764,25 @@ namespace Softphone
                 else
                 {
                     CustomMessageBox.Show($"You are using the latest version ({currentVersion}).", 
-                        "No Updates Available", MessageBoxButton.OK, MessageBoxImage.Information, this);
+                        "No Updates Available", MessageBoxButton.OK, MessageBoxImage.Information, _host);
                 }
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Error checking for updates: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Error checking for updates: {ex.Message}");
                 CustomMessageBox.Show(
                     $"Could not check for updates:\n\n{ex.Message}\n\nPlease check your internet connection and try again.",
                     "Update Check Failed",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning,
-                    this);
+                    _host);
             }
             finally
             {
                 CheckForUpdatesButton.IsEnabled = true;
-                CheckForUpdatesButton.Content = "Check for Updates";
+                CheckForUpdatesButton.Content = "Check for updates";
             }
         }
-        
-        private void LoadGeneralSettings()
-        {
-            try
-            {
-                if (File.Exists(AppDataHelper.GetSettingsFilePath()))
-                {
-                    string json = File.ReadAllText(AppDataHelper.GetSettingsFilePath());
-                    var settings = JsonConvert.DeserializeObject<AppSettings>(json);
-                    
-                    if (settings != null)
-                    {
-                        UseWebRtcCheckBox.IsChecked = settings.UseWebRtcAudio;
-                        // Используем сохраненное значение или предзаполняем "wss://"
-                        if (!string.IsNullOrWhiteSpace(settings.WebRtcWsUri))
-                        {
-                            // Если значение не начинается с "wss://", добавляем префикс
-                            string wsUri = settings.WebRtcWsUri;
-                            if (!wsUri.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) && 
-                                !wsUri.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
-                            {
-                                wsUri = "wss://" + wsUri;
-                            }
-                            wsUri = SipEndpointHelper.NormalizeWebRtcWsUri(wsUri);
-                            WebRtcWsUriTextBox.Text = wsUri;
-                            System.Diagnostics.Debug.WriteLine($"LoadGeneralSettings: Loaded WebRtcWsUri from file: '{settings.WebRtcWsUri}' -> '{wsUri}'");
-                        }
-                        else
-                        {
-                            WebRtcWsUriTextBox.Text = "wss://";
-                            System.Diagnostics.Debug.WriteLine("LoadGeneralSettings: WebRtcWsUri was empty in file, prefilled with 'wss://'");
-                        }
-                        System.Diagnostics.Debug.WriteLine($"LoadGeneralSettings: UseWebRtcAudio={settings.UseWebRtcAudio}, WebRtcWsUri='{settings.WebRtcWsUri}'");
-
-                        // Обновляем состояние кнопки тестирования
-                        if (TestWebRtcConnectionButton != null)
-                        {
-                            TestWebRtcConnectionButton.IsEnabled = settings.UseWebRtcAudio;
-                        }
-                    }
-                }
-                else
-                {
-                    // Если файла нет, устанавливаем значения по умолчанию
-                    UseWebRtcCheckBox.IsChecked = false;
-                    WebRtcWsUriTextBox.Text = "wss://";
-                    System.Diagnostics.Debug.WriteLine("LoadGeneralSettings: Settings file not found, prefilled with 'wss://'");
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"LoadGeneralSettings: Error - {ex.Message}");
-                CustomMessageBox.Show($"Error loading general settings: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Warning, this);
-            }
-        }
-        
-        private bool _isUpdatingWebRtcStatus = false; // Флаг для предотвращения множественных вызовов
-        private System.Threading.CancellationTokenSource? _updateWebRtcStatusCts; // Для отмены отложенных вызовов
         
         private void UpdateWebRtcStatus()
         {
@@ -3319,12 +3254,12 @@ namespace Softphone
                 }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
                 CustomMessageBox.Show("General settings saved!", "Success", 
-                    MessageBoxButton.OK, MessageBoxImage.Information, this);
+                    MessageBoxButton.OK, MessageBoxImage.Information, _host);
             }
             catch (Exception ex)
             {
                 CustomMessageBox.Show($"Error saving general settings: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error, this);
+                    MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
         }
 
@@ -3409,7 +3344,7 @@ namespace Softphone
                     CustomMessageBox.Show(
                         "Select WebRTC (not SIP) with the transport toggle on this connection, then try again.",
                         "WebRTC Test",
-                        MessageBoxButton.OK, MessageBoxImage.Information, this);
+                        MessageBoxButton.OK, MessageBoxImage.Information, _host);
                     SetWebRtcTestButtonsState(true, "Test Connection");
                     return;
                 }
@@ -3417,7 +3352,7 @@ namespace Softphone
                 if (string.IsNullOrWhiteSpace(wsUri) || wsUri == "wss://" || wsUri == "wss://pbx.example.com:8089/ws")
                 {
                     CustomMessageBox.Show("Please enter a valid WebSocket URI.", "WebRTC Test", 
-                        MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                     SetWebRtcTestButtonsState(true, "Test Connection");
                     return;
                 }
@@ -3442,7 +3377,7 @@ namespace Softphone
                 if (string.IsNullOrWhiteSpace(rtcUser) || string.IsNullOrWhiteSpace(sipPassword))
                 {
                     CustomMessageBox.Show("Please configure WebRTC username and password in the Connection tab (WebRTC section) first.", "WebRTC Test", 
-                        MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                     SetWebRtcTestButtonsState(true, "Test Connection");
                     return;
                 }
@@ -3500,7 +3435,7 @@ namespace Softphone
                         "WebRTC Test Result",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information,
-                        this);
+                        _host);
                     SetWebRtcTestButtonsState(true, "Test Connection");
                     return;
                 }
@@ -3529,7 +3464,7 @@ namespace Softphone
                         "WebRTC Test",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error,
-                        this);
+                        _host);
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Error (could not start test)";
                     WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentRedBrush");
                     SyncMainWebRtcStatusLabelFromLegacy();
@@ -3613,7 +3548,7 @@ namespace Softphone
                                         try
                                         {
                                             CustomMessageBox.Show(resultMessage, "WebRTC Test Result", 
-                                                MessageBoxButton.OK, icon, this);
+                                                MessageBoxButton.OK, icon, _host);
                                         }
                                         catch (Exception msgEx)
                                         {
@@ -3660,7 +3595,7 @@ namespace Softphone
                     if (IsLoaded && IsVisible)
                     {
                         CustomMessageBox.Show("WebRTC test timed out after 30 seconds.\nThis might indicate:\n• WebSocket server is not accessible\n• Network connectivity issues\n• WebView2 initialization is still in progress",
-                            "WebRTC Test Result", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                            "WebRTC Test Result", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                     }
                     WebRtcStatusTextBlock.Text = "WebRTC Status: Test timeout (check connection)";
                     WebRtcStatusTextBlock.Foreground = (System.Windows.Media.Brush)FindResource("AccentRedBrush");
@@ -3676,7 +3611,7 @@ namespace Softphone
                 
                 CustomMessageBox.Show($"Error testing WebRTC connection:\n\n{ex.Message}\n\nCheck Debug Output for details.", 
                     "WebRTC Test Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error, this);
+                    MessageBoxButton.OK, MessageBoxImage.Error, _host);
                 
                 SetWebRtcTestButtonsState(true, "Test Connection");
             }
@@ -3687,12 +3622,12 @@ namespace Softphone
             try
             {
                 string settingsPath = AppDataHelper.GetSettingsFilePath();
-                MainWindow.Log($"[SettingsWindow] LoadSettings: Checking file at {settingsPath}");
+                MainWindow.Log($"[SettingsPane] LoadSettings: Checking file at {settingsPath}");
                 
                 if (File.Exists(settingsPath))
                 {
                     string json = File.ReadAllText(settingsPath);
-                    MainWindow.Log($"[SettingsWindow] LoadSettings: File exists, JSON length={json.Length}");
+                    MainWindow.Log($"[SettingsPane] LoadSettings: File exists, JSON length={json.Length}");
                     
                     var settings = JsonConvert.DeserializeObject<AppSettings>(json);
                     
@@ -3704,12 +3639,12 @@ namespace Softphone
                         SipPasswordProvider.MigrateEncryptedToDpapiIfNeeded(settingsPath, settings);
                         TurnPasswordProvider.MigrateEncryptedToDpapiIfNeeded(settingsPath, settings);
                         
-                        MainWindow.Log($"[SettingsWindow] LoadSettings: Settings loaded - SipServer='{settings.SipServer}', SipUsername='{settings.SipUsername}', SipPasswordEncrypted={(string.IsNullOrEmpty(settings.SipPasswordEncrypted) ? "empty" : "set")}");
+                        MainWindow.Log($"[SettingsPane] LoadSettings: Settings loaded - SipServer='{settings.SipServer}', SipUsername='{settings.SipUsername}', SipPasswordEncrypted={(string.IsNullOrEmpty(settings.SipPasswordEncrypted) ? "empty" : "set")}");
                         
                         SipEndpointHelper.ParseStoredSipServer(settings.SipServer, out string server, out int portNum);
                         string port = portNum.ToString(CultureInfo.InvariantCulture);
                         
-                        MainWindow.Log($"[SettingsWindow] LoadSettings: Parsed - server='{server}', port='{port}'");
+                        MainWindow.Log($"[SettingsPane] LoadSettings: Parsed - server='{server}', port='{port}'");
                         
                         // Сохраняем значения для установки
                         string finalServer = server;
@@ -3721,41 +3656,41 @@ namespace Softphone
                         if (SipServerTextBox != null)
                         {
                             SipServerTextBox.Text = finalServer;
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: Set SipServerTextBox.Text='{SipServerTextBox.Text}'");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: Set SipServerTextBox.Text='{SipServerTextBox.Text}'");
                         }
                         else
                         {
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: ERROR - SipServerTextBox is null!");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: ERROR - SipServerTextBox is null!");
                         }
                         
                         if (SipPortTextBox != null)
                         {
                             SipPortTextBox.Text = finalPort;
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: Set SipPortTextBox.Text='{SipPortTextBox.Text}'");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: Set SipPortTextBox.Text='{SipPortTextBox.Text}'");
                         }
                         else
                         {
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: ERROR - SipPortTextBox is null!");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: ERROR - SipPortTextBox is null!");
                         }
                         
                         if (SipUsernameTextBox != null)
                         {
                             SipUsernameTextBox.Text = finalUsername;
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: Set SipUsernameTextBox.Text='{SipUsernameTextBox.Text}'");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: Set SipUsernameTextBox.Text='{SipUsernameTextBox.Text}'");
                         }
                         else
                         {
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: ERROR - SipUsernameTextBox is null!");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: ERROR - SipUsernameTextBox is null!");
                         }
                         
                         if (SipPasswordBox != null)
                         {
                             SipPasswordBox.Password = finalPassword;
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: Set SipPasswordBox.Password (length={SipPasswordBox.Password.Length})");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: Set SipPasswordBox.Password (length={SipPasswordBox.Password.Length})");
                         }
                         else
                         {
-                            MainWindow.Log($"[SettingsWindow] LoadSettings: ERROR - SipPasswordBox is null!");
+                            MainWindow.Log($"[SettingsPane] LoadSettings: ERROR - SipPasswordBox is null!");
                         }
 
                         if (MainWebRtcUsernameTextBox != null)
@@ -3853,7 +3788,7 @@ namespace Softphone
                                 }
                                 catch (Exception ex)
                                 {
-                                    MainWindow.Log($"[SettingsWindow] LoadSettings: Error decrypting password2: {ex.Message}");
+                                    MainWindow.Log($"[SettingsPane] LoadSettings: Error decrypting password2: {ex.Message}");
                                 }
                             }
                             
@@ -3899,7 +3834,7 @@ namespace Softphone
                                     }
                                     catch (Exception ex)
                                     {
-                                        MainWindow.Log($"[SettingsWindow] LoadSettings: Error decrypting WebRTC password2: {ex.Message}");
+                                        MainWindow.Log($"[SettingsPane] LoadSettings: Error decrypting WebRTC password2: {ex.Message}");
                                     }
                                 }
                             }
@@ -3920,19 +3855,19 @@ namespace Softphone
                     }
                     else
                     {
-                        MainWindow.Log($"[SettingsWindow] LoadSettings: ERROR - Settings deserialized as null!");
+                        MainWindow.Log($"[SettingsPane] LoadSettings: ERROR - Settings deserialized as null!");
                     }
                 }
                 else
                 {
-                    MainWindow.Log($"[SettingsWindow] LoadSettings: File does not exist at {settingsPath}");
+                    MainWindow.Log($"[SettingsPane] LoadSettings: File does not exist at {settingsPath}");
                 }
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] LoadSettings: ERROR - {ex.Message}");
-                MainWindow.Log($"[SettingsWindow] LoadSettings: Stack trace - {ex.StackTrace}");
-                CustomMessageBox.Show($"Error loading settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                MainWindow.Log($"[SettingsPane] LoadSettings: ERROR - {ex.Message}");
+                MainWindow.Log($"[SettingsPane] LoadSettings: Stack trace - {ex.StackTrace}");
+                CustomMessageBox.Show($"Error loading settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
             }
             finally
             {
@@ -4036,7 +3971,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] SecondaryTransportRadio_Changed: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] SecondaryTransportRadio_Changed: {ex.Message}");
             }
         }
 
@@ -4110,12 +4045,12 @@ namespace Softphone
                     string wPass = MainWebRtcPasswordBox?.Password ?? "";
                     if (string.IsNullOrEmpty(wUser) || string.IsNullOrEmpty(wPass))
                     {
-                        CustomMessageBox.Show("Please enter WebRTC username and password.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter WebRTC username and password.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                     if (string.IsNullOrEmpty(wsUriRaw) || wsUriRaw == "wss://")
                     {
-                        CustomMessageBox.Show("Please enter a valid WebSocket URI (wss://...).", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter a valid WebSocket URI (wss://...).", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                 }
@@ -4123,12 +4058,12 @@ namespace Softphone
                 {
                     if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
                     {
-                        CustomMessageBox.Show("Please enter SIP username and password.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter SIP username and password.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                     if (string.IsNullOrEmpty(server))
                     {
-                        CustomMessageBox.Show("Please enter the SIP server address.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter the SIP server address.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                 }
@@ -4144,7 +4079,7 @@ namespace Softphone
                         portNum = portFromUrl.Value;
                     else
                     {
-                        CustomMessageBox.Show("Invalid port number. Using default port 5060.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Invalid port number. Using default port 5060.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                     }
                 }
 
@@ -4250,7 +4185,7 @@ namespace Softphone
                 if (PrimaryConnectionStatusDot != null)
                     PrimaryConnectionStatusDot.Fill = (System.Windows.Media.Brush)FindResource("AccentRedBrush");
                 SaveAndConnectButton.IsEnabled = true;
-                CustomMessageBox.Show($"Error saving settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                CustomMessageBox.Show($"Error saving settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
         }
 
@@ -4296,7 +4231,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                CustomMessageBox.Show($"Error saving TURN settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                CustomMessageBox.Show($"Error saving TURN settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
             finally
             {
@@ -4335,12 +4270,12 @@ namespace Softphone
                 {
                     if (string.IsNullOrEmpty(webRtcUser2) || string.IsNullOrEmpty(webRtcPass2))
                     {
-                        CustomMessageBox.Show("Please enter WebRTC username and password for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter WebRTC username and password for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                     if (string.IsNullOrEmpty(wsUriRaw) || wsUriRaw == "wss://")
                     {
-                        CustomMessageBox.Show("Please enter a valid WebSocket URI (wss://...) for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter a valid WebSocket URI (wss://...) for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                 }
@@ -4348,12 +4283,12 @@ namespace Softphone
                 {
                     if (string.IsNullOrEmpty(sipUsername2) || string.IsNullOrEmpty(sipPassword2))
                     {
-                        CustomMessageBox.Show("Please enter SIP username and password for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter SIP username and password for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                     if (string.IsNullOrEmpty(server))
                     {
-                        CustomMessageBox.Show("Please enter the SIP server address for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Please enter the SIP server address for the secondary connection.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                         return;
                     }
                 }
@@ -4370,7 +4305,7 @@ namespace Softphone
                         portNum = portFromUrl2.Value;
                     else
                     {
-                        CustomMessageBox.Show("Invalid port number. Using default port 5060.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                        CustomMessageBox.Show("Invalid port number. Using default port 5060.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning, _host);
                     }
                     serverWithPort = $"{server}:{portNum}";
 
@@ -4394,7 +4329,7 @@ namespace Softphone
                             "Registration Conflict Warning",
                             MessageBoxButton.YesNo,
                             MessageBoxImage.Warning,
-                            this);
+                            _host);
 
                         if (result == MessageBoxResult.No)
                         {
@@ -4473,7 +4408,7 @@ namespace Softphone
                 if (SecondaryConnectionStatusDot != null)
                     SecondaryConnectionStatusDot.Fill = (System.Windows.Media.Brush)FindResource("AccentRedBrush");
                 SaveAndConnect2Button.IsEnabled = true;
-                CustomMessageBox.Show($"Error saving settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
+                CustomMessageBox.Show($"Error saving settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
         }
 
@@ -4517,7 +4452,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] UpdateConnection2Status error: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] UpdateConnection2Status error: {ex.Message}");
             }
         }
 
@@ -4530,7 +4465,7 @@ namespace Softphone
                     "Remove Connection",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question,
-                    this);
+                    _host);
 
                 if (result != MessageBoxResult.Yes)
                     return;
@@ -4567,7 +4502,7 @@ namespace Softphone
                     string updatedJson = JsonConvert.SerializeObject(settings, Formatting.Indented);
                     File.WriteAllText(settingsPath, updatedJson);
 
-                    MainWindow.Log("[SettingsWindow] Second connection settings removed from settings.json");
+                    MainWindow.Log("[SettingsPane] Second connection settings removed from settings.json");
                 }
 
                 // 3. Clear UI fields
@@ -4587,21 +4522,13 @@ namespace Softphone
                 if (AddAnotherConnectionButton != null)
                     AddAnotherConnectionButton.Visibility = Visibility.Visible;
 
-                MainWindow.Log("[SettingsWindow] Additional connection removed successfully");
+                MainWindow.Log("[SettingsPane] Additional connection removed successfully");
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] DeleteConnection2_Click error: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] DeleteConnection2_Click error: {ex.Message}");
                 CustomMessageBox.Show($"Error removing connection: {ex.Message}", "Error",
-                    MessageBoxButton.OK, MessageBoxImage.Error, this);
-            }
-        }
-
-        private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.ChangedButton == MouseButton.Left)
-            {
-                DragMove();
+                    MessageBoxButton.OK, MessageBoxImage.Error, _host);
             }
         }
 
@@ -4640,7 +4567,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Failed to load audio devices: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Failed to load audio devices: {ex.Message}");
                 SetAudioSettingsStatus("Couldn’t load the audio devices.", isError: true);
             }
             finally
@@ -4706,7 +4633,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] Failed to save audio settings: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] Failed to save audio settings: {ex.Message}");
                 SetAudioSettingsStatus("Couldn’t save the audio settings.", isError: true);
             }
         }
@@ -4773,58 +4700,30 @@ namespace Softphone
             AudioSettingsStatus.Text = message;
         }
 
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        internal void OnNavigatedAway() => StopRingtonePreview();
+
+        private void SettingsPane_KeyDown(object sender, KeyEventArgs e)
         {
-            Close();
+            if (e.Key != Key.Escape) return;
+            _host.CloseSettings();
+            e.Handled = true;
         }
 
-        protected override void OnClosed(EventArgs e)
+        private void Host_Closed(object? sender, EventArgs e)
         {
             StopRingtonePreview();
-            try
-            {
-                _secondaryTransportReinitCts?.Cancel();
-                _secondaryTransportReinitCts?.Dispose();
-                _secondaryTransportReinitCts = null;
-            }
-            catch { }
-
-            // Отписываемся от событий при закрытии окна
-            if (TryGetMainWindow() is MainWindow mainWindow)
-            {
-                mainWindow.OnConnectionStatusChanged -= UpdateConnectionStatusFromMainWindow;
-                
-                // Активируем главное окно после закрытия настроек
-                // Используем BeginInvoke для выполнения после полного закрытия окна
-                mainWindow.Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try
-                    {
-                        mainWindow.Activate();
-                        mainWindow.Focus();
-                        mainWindow.BringIntoView();
-                        
-                        // Если окно свернуто, восстанавливаем его
-                        if (mainWindow.WindowState == WindowState.Minimized)
-                        {
-                            mainWindow.WindowState = WindowState.Normal;
-                        }
-                    }
-                    catch
-                    {
-                        // Игнорируем ошибки активации
-                    }
-                }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            }
-            
-            // Отписываемся от событий сервиса, но НЕ удаляем shared service
-            // Shared service должен жить дольше SettingsWindow
+            _host.Activated -= Host_Activated;
+            _host.Closed -= Host_Closed;
+            _host.OnConnectionStatusChanged -= UpdateConnectionStatusFromMainWindow;
+            WebRtcService.Main.Event -= OnWebRtcEvent;
+            WebRtcService.Secondary.Event -= OnWebRtcEvent;
+            _secondaryTransportReinitCts?.Cancel();
+            _secondaryTransportReinitCts?.Dispose();
+            _secondaryTransportReinitCts = null;
+            _mainTurnStatusCts?.Cancel();
+            _secondaryTurnStatusCts?.Cancel();
+            _updateWebRtcStatusCts?.Cancel();
             StopWebRtcStatusCheck();
-            
-            // НЕ вызываем DisposeWebRtcStatusService() здесь - shared service используется приложением
-            // Dispose будет вызван только при закрытии приложения или отключении WebRTC
-            
-            base.OnClosed(e);
         }
 
         // ===== MikoPBX gateway (Callspire proxy) =====
@@ -4863,7 +4762,7 @@ namespace Softphone
                         "MikoPBX gateway",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning,
-                        this);
+                        _host);
                     return;
                 }
 
@@ -4885,7 +4784,7 @@ namespace Softphone
                     "MikoPBX gateway",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error,
-                    this);
+                    _host);
             }
         }
 
@@ -4898,7 +4797,7 @@ namespace Softphone
                     "Clear MikoPBX gateway settings",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning,
-                    this);
+                    _host);
 
                 if (result != MessageBoxResult.Yes) return;
 
@@ -5089,7 +4988,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                MainWindow.Log($"[SettingsWindow] RefreshTurnFieldsFromSettings error: {ex.Message}");
+                MainWindow.Log($"[SettingsPane] RefreshTurnFieldsFromSettings error: {ex.Message}");
             }
         }
 

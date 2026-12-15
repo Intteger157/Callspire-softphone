@@ -76,6 +76,11 @@ namespace Softphone
         }
     }
 
+    public sealed record CallHistoryCrmSnapshot(string? ContactName, long? ContactId, long? LeadId, string? DealName)
+    {
+        public string? GetDealName(long? leadId) => leadId is > 0 && LeadId == leadId ? DealName : null;
+    }
+
     public class CallHistoryItem
     {
         public string PhoneNumber { get; set; } = string.Empty;
@@ -100,8 +105,10 @@ namespace Softphone
         public List<string> TechnicalDetails { get; set; } = new List<string>(); // Технические детали из логов
         public string? RecordingFilePath { get; set; } // Путь к файлу записи звонка
         public long? AmoCrmLeadId { get; set; } // ID лида в AmoCRM/Kommo, к которому прикреплён звонок
+        public CallHistoryCrmSnapshot? AmoCrmSnapshot { get; set; }
         public AmoCrmUploadStatus AmoCrmUploadStatus { get; set; } = AmoCrmUploadStatus.NotUploaded; // Статус загрузки записи в AmoCRM
         public string? AmoCrmUploadReason { get; set; } // Причина статуса (например, "File not found", "User cancelled", "Upload failed: ...")
+        public string? KommoGatewayJobId { get; set; }
         public AmoCrmUploadedRecordingSource AmoCrmUploadedRecordingSource { get; set; } = AmoCrmUploadedRecordingSource.None;
 
         // Outbound CallerID from P-Asserted-Identity header (the number PBX presents to the remote party)

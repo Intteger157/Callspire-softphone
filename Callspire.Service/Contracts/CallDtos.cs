@@ -170,12 +170,14 @@ namespace Softphone.Service.Contracts
     {
         public string PhoneNumber { get; set; } = "";
         public DateTime CallTime { get; set; }
+        public string? CallTimeTicks { get; set; }
     }
 
     public sealed class CallDetailsDto
     {
         public string PhoneNumber { get; init; } = "";
         public DateTime CallTime { get; init; }
+        public string CallTimeTicks => CallTime.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public DateTime? RingbackStart { get; init; }
         public DateTime? RingbackEnd { get; init; }
         public DateTime? AnswerTime { get; init; }

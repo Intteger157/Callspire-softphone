@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -13,6 +14,7 @@ namespace Softphone.AppHost
     {
         private AmoCrmService? _amoCrm;
         private readonly object _amoCrmGate = new();
+        private readonly ConcurrentDictionary<(string Phone, DateTime Started), byte> _kommoManualRetries = new();
 
         public AmoCrmService? LocalKommo => _amoCrm;
         public bool IsLocalKommoInitialized => _amoCrm?.IsInitialized == true;
@@ -215,8 +217,26 @@ namespace Softphone.AppHost
             _settings.EnableAmoCrmIntegration && (IsGatewayKommoMode(_settings) ? _gateway != null : IsLocalKommoInitialized);
 
         /// <summary>Manual retry from Call details — dispatches to gateway or local mode based on settings.</summary>
-        public Task<(bool Ok, string? Error)> RetryKommoForCallAsync(CallHistoryItem call)
-            => IsGatewayKommoMode(_settings) ? RetryKommoAsync(call) : RetryLocalKommoAsync(call);
+        public async Task<(bool Ok, string? Error)> RetryKommoForCallAsync(CallHistoryItem call)
+        {
+            if (call.Status is CallStatus.Calling or CallStatus.Connected)
+                return (false, "This call is still in progress.");
+            var key = (call.PhoneNumber, call.CallTime);
+            if (!_kommoManualRetries.TryAdd(key, 0))
+                return (false, "This call is already being sent to amoCRM.");
+            try
+            {
+                var current = History.GetExactCall(key.PhoneNumber, key.CallTime);
+                if (current == null)
+                    return (false, "This call is no longer in local history.");
+                if (current.AmoCrmUploadStatus == AmoCrmUploadStatus.Uploaded)
+                    return (true, null);
+                return IsGatewayKommoMode(_settings)
+                    ? await RetryKommoAsync(current).ConfigureAwait(false)
+                    : await RetryLocalKommoAsync(current).ConfigureAwait(false);
+            }
+            finally { _kommoManualRetries.TryRemove(key, out _); }
+        }
 
         /// <summary>Manual retry from Call details (local mode): upload the recording or a missed-call note to the lead/contact.</summary>
         public async Task<(bool Ok, string? Error)> RetryLocalKommoAsync(CallHistoryItem call)

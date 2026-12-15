@@ -1,0 +1,46 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace Softphone;
+
+public partial class MainWindow
+{
+    private SettingsPane? _settingsPane;
+    private Grid? _viewBeforeSettings;
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (SettingsWorkspace.Visibility == Visibility.Visible)
+            CloseSettings();
+        else
+            OpenSettings();
+    }
+
+    private void OpenSettings(bool showAudio = false, bool showIntegrations = false, bool showConnections = false)
+    {
+        if (SettingsWorkspace.Visibility != Visibility.Visible)
+            _viewBeforeSettings = HistoryView.IsVisible ? HistoryView : StatisticsView.IsVisible ? StatisticsView : DialerView;
+
+        if (_settingsPane == null)
+        {
+            _settingsPane = new SettingsPane(this);
+            SettingsWorkspace.Children.Add(_settingsPane);
+        }
+
+        ShowView(SettingsWorkspace);
+        _settingsPane.RefreshOnOpen();
+        if (showAudio)
+            _settingsPane.ShowAudioSettings();
+        else if (showIntegrations)
+            _settingsPane.ShowIntegrationsSettings();
+        else if (showConnections)
+            _settingsPane.ShowConnectionSettings();
+        _settingsPane.FocusSelectedSection();
+    }
+
+    internal void CloseSettings()
+    {
+        ShowView(_viewBeforeSettings ?? DialerView);
+        SettingsButton.Focus();
+    }
+}

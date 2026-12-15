@@ -296,6 +296,22 @@ struct GeneralPanel: View {
 
     var body: some View {
         Form {
+            if let options = draft.callHistoryRetentionOptions, let defaultDays = draft.callHistoryRetentionDays {
+                Section {
+                    Picker("Keep call history for", selection: Binding(
+                        get: { draft.callHistoryRetentionDays ?? defaultDays },
+                        set: { draft.callHistoryRetentionDays = $0 }
+                    )) {
+                        ForEach(options, id: \.self) { days in
+                            Text("\(days) days").tag(days)
+                        }
+                    }
+                } header: {
+                    Text("Local Call History")
+                } footer: {
+                    Text("Older call entries are removed from this Mac. This also sets the default range in Call Statistics.")
+                }
+            }
             Section {
                 Toggle("Record calls automatically", isOn: $draft.callRecording)
                 CallspireLabeledContent("Recordings") {

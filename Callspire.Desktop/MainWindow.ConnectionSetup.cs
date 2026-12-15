@@ -58,7 +58,9 @@ namespace Softphone
             }, DispatcherPriority.ApplicationIdle);
         }
 
-        private void ShowConnectionSetup(string? provisionLink = null)
+        internal void OpenProvisioning() => ShowConnectionSetup(fromSettings: true);
+
+        private void ShowConnectionSetup(string? provisionLink = null, bool fromSettings = false)
         {
             if (_connectionSetupWindow is { } existing)
             {
@@ -69,7 +71,7 @@ namespace Softphone
             }
 
             CloseProfileMenu();
-            var window = new ConnectionSetupWindow(this, provisionLink);
+            var window = new ConnectionSetupWindow(this, provisionLink, fromSettings);
             _connectionSetupWindow = window;
             try
             {
@@ -81,7 +83,7 @@ namespace Softphone
             }
 
             if (window.OpenManualSettings)
-                OpenSettingsWindow(showConnections: true);
+                OpenSettings(showConnections: true);
         }
 
         private void ProfileSetupConnection_Click(object sender, RoutedEventArgs e) => ShowConnectionSetup();
@@ -92,6 +94,13 @@ namespace Softphone
 
             try
             {
+                if (result.ConnectionSlot == CallConnectionSlot.Secondary)
+                {
+                    _settingsPane?.ReloadAfterProvisioning();
+                    await ReconnectProvisionedAdditionalLineAsync();
+                    return;
+                }
+
                 InitializeMikoPbxCdrService(settings);
                 if (!result.KommoConfigured && result.GatewayAuthorized && _mikoPbxCdrService != null)
                 {
@@ -110,11 +119,38 @@ namespace Softphone
 
                 using var gatewaySyncTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
                 await EnsureGatewayTurnSyncedBeforeConnectAsync(gatewaySyncTimeout.Token);
+                _settingsPane?.ReloadAfterProvisioning();
                 await ReconnectFromSettingsAsync();
             }
             catch (Exception ex)
             {
                 Log($"[Connection setup] Could not reconnect after setup: {ex.Message}");
+            }
+        }
+
+        private bool _additionalProvisionReconnectPending;
+
+        private async Task ReconnectProvisionedAdditionalLineAsync()
+        {
+            if (_additionalProvisionReconnectPending)
+                return;
+
+            _additionalProvisionReconnectPending = true;
+            try
+            {
+                while (_sipService2?.IsOccupiedForStackRefresh == true || CallHandlingHelpers.IsWebRtcCallActive(WebRtcService.Secondary))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1));
+                    if (Dispatcher.HasShutdownStarted)
+                        return;
+                }
+
+                await InitializeSecondConnectionAsync(forceReconnect: true);
+                UpdateCallButtonMode();
+            }
+            finally
+            {
+                _additionalProvisionReconnectPending = false;
             }
         }
     }

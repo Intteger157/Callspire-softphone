@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
         xmlns:local="clr-namespace:Softphone"
-        Title="Softphone" Height="780" Width="1250" MinHeight="560" MinWidth="780"
+        Title="Callspire Softphone" Height="780" Width="1250" MinHeight="560" MinWidth="780"
+        Icon="pack://application:,,,/icon.ico"
         WindowStyle="None" 
         AllowsTransparency="True"
         Background="Transparent"
@@ -128,8 +129,8 @@
                            Height="18"
                            Margin="0,0,8,0"
                            RenderOptions.BitmapScalingMode="HighQuality"
-                           Source="pack://application:,,,/icon.ico"/>
-                    <TextBlock Text="Softphone"
+                           Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                    <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
                                FontSize="14"
                                FontWeight="SemiBold"
                           VerticalAlignment="Center"/>
@@ -168,6 +169,12 @@
                     </TextBlock>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="SettingsButton" Style="{DynamicResource TitleBarButtonStyle}"
+                            Click="SettingsButton_Click" ToolTip="Settings" AutomationProperties.Name="Settings"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                        <ic:SymbolIcon Symbol="Settings" Width="18" Height="18" IconVariant="Regular"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Button>
                     <Button Content="─"
                             Style="{DynamicResource TitleBarButtonStyle}"
                             Click="MinimizeButton_Click"
@@ -175,6 +182,7 @@
                     <!-- Maximize/restore disabled by request -->
                     <Button Content="✕"
                             Click="CloseButton_Click"
+                            ToolTip="Close to tray" AutomationProperties.Name="Close to tray"
                             Style="{DynamicResource TitleBarCloseButtonStyle}"
                             WindowChrome.IsHitTestVisibleInChrome="True"/>
                     </StackPanel>
@@ -248,14 +256,8 @@
                             </Button>
                         </StackPanel>
 
-                        <!-- Bottom Buttons (Settings and Logs) -->
+                        <!-- Logs -->
                         <StackPanel Grid.Row="2">
-                            <Button Style="{DynamicResource SidebarButtonStyle}" 
-                                   Click="SettingsButton_Click" 
-                                   Margin="0,0,0,0"
-                                   ToolTip="Settings">
-                                <ic:SymbolIcon Symbol="Settings" Width="24" Height="24" IconVariant="Regular"/>
-                            </Button>
                             <Button Style="{DynamicResource SidebarButtonStyle}" 
                                    Click="ShowLogsButton_Click" 
                                    Margin="0,0,0,16"
@@ -1033,386 +1035,387 @@
                                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                     </Grid>
                     <!-- Statistics View -->
-                    <Grid Name="StatisticsView" Visibility="Collapsed" Margin="24">
+                    <Grid Name="StatisticsView" Visibility="Collapsed" Margin="24,22,24,16">
+                        <Grid.Resources>
+                            <Style x:Key="StatsSurface" TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource DialogChromeBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Setter Property="CornerRadius" Value="12"/>
+                                <Setter Property="Padding" Value="16,14"/>
+                            </Style>
+                            <Style x:Key="StatsHeading" TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="16"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Style>
+                            <Style x:Key="StatsMuted" TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="12"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                            </Style>
+                            <Style x:Key="StatsNumber" TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="26"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                <Setter Property="Margin" Value="0,4"/>
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            </Style>
+                            <Style x:Key="StatsAction" TargetType="Button">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="8,4"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Surface" Padding="{TemplateBinding Padding}" CornerRadius="7"
+                                                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                                <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Opacity" Value="0.5"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                            <Style x:Key="StatsFilter" TargetType="ComboBox" BasedOn="{StaticResource ModernComboBoxStyle}">
+                                <Setter Property="Height" Value="34"/>
+                                <Setter Property="FontSize" Value="13"/>
+                                <Setter Property="Margin" Value="0,5,0,0"/>
+                            </Style>
+                            <DataTemplate x:Key="StatsDetailRow">
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,7">
+                                    <DockPanel LastChildFill="True">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Style="{StaticResource StatsMuted}" Margin="12,0,0,0"/>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" ToolTip="{Binding Name}"/>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </Grid.Resources>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Header -->
-                        <Grid Grid.Row="0" Margin="0,0,0,12">
-                            <StackPanel>
-                                <TextBlock Text="Call Statistics"
-                                          FontSize="24"
-                                          FontWeight="Light"
-                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                <TextBlock Text="Operational analytics from the last 7 days of call history"
-                                          FontSize="13"
-                                          Foreground="{DynamicResource TextSecondaryBrush}"
-                                          Margin="0,4,0,0"/>
-                            </StackPanel>
-                            <Button Name="StatisticsExportCsvButton"
-                                   Content="Export CSV"
-                                   HorizontalAlignment="Right"
-                                   VerticalAlignment="Top"
-                                   Padding="14,8"
-                                   FontSize="13"
-                                   Cursor="Hand"
-                                   Click="StatisticsExportCsvButton_Click">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Background" Value="{DynamicResource BackgroundMediumBrush}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-                                        <Setter Property="BorderThickness" Value="1"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}"
-                                                            BorderBrush="{TemplateBinding BorderBrush}"
-                                                            BorderThickness="{TemplateBinding BorderThickness}"
-                                                            CornerRadius="4"
-                                                            Padding="{TemplateBinding Padding}">
-                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </Button.Style>
+                        <DockPanel Margin="0,0,0,16">
+                            <Button x:Name="StatisticsExportCsvButton" DockPanel.Dock="Right" VerticalAlignment="Top"
+                                    Style="{StaticResource StatsAction}" Background="{DynamicResource DialogChromeBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}" Padding="12,8" Click="StatisticsExportCsvButton_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                          Width="15" Height="15" Stretch="Uniform" Margin="0,0,7,0"
+                                          Data="M 2,10 L 2,14 14,14 14,10 M 8,1 L 8,10 M 4,6 L 8,10 12,6"/>
+                                    <TextBlock Text="Export CSV" FontWeight="SemiBold"/>
+                                </StackPanel>
                             </Button>
-                        </Grid>
+                            <StackPanel>
+                                <TextBlock Text="Call statistics" FontSize="26" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock x:Name="StatisticsPeriodHintTextBlock" Style="{StaticResource StatsMuted}" Margin="0,4,0,0"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
+                        </DockPanel>
 
-                        <!-- Filters -->
-                        <Grid Grid.Row="1" Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="200"/>
-                                <ColumnDefinition Width="24"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="200"/>
-                                <ColumnDefinition Width="24"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="200"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Period" VerticalAlignment="Center" Margin="0,0,10,0"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <ComboBox Grid.Column="1" Name="StatisticsPeriodComboBox"
-                                     Style="{DynamicResource ModernComboBoxStyle}"
-                                     SelectionChanged="StatisticsFilter_Changed" Height="34" FontSize="14"/>
-                            <TextBlock Grid.Column="3" Text="Connection" VerticalAlignment="Center" Margin="0,0,10,0"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <ComboBox Grid.Column="4" Name="StatisticsConnectionComboBox"
-                                     Style="{DynamicResource ModernComboBoxStyle}"
-                                     SelectionChanged="StatisticsFilter_Changed" Height="34" FontSize="14"/>
-                            <TextBlock Grid.Column="6" Text="Direction" VerticalAlignment="Center" Margin="0,0,10,0"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <ComboBox Grid.Column="7" Name="StatisticsDirectionComboBox"
-                                     Style="{DynamicResource ModernComboBoxStyle}"
-                                     SelectionChanged="StatisticsFilter_Changed" Height="34" FontSize="14"/>
-                        </Grid>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      PanningMode="VerticalOnly">
+                            <StackPanel Margin="0,0,8,0">
+                                <Border Style="{StaticResource StatsSurface}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <UniformGrid Rows="1">
+                                            <StackPanel Margin="0,0,14,0">
+                                                <TextBlock Text="Period" Style="{StaticResource StatsMuted}"/>
+                                                <ComboBox x:Name="StatisticsPeriodComboBox" SelectionChanged="StatisticsFilter_Changed"
+                                                          Style="{StaticResource StatsFilter}" AutomationProperties.Name="Period"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,14,0">
+                                                <TextBlock Text="Connection" Style="{StaticResource StatsMuted}"/>
+                                                <ComboBox x:Name="StatisticsConnectionComboBox" SelectionChanged="StatisticsFilter_Changed"
+                                                          Style="{StaticResource StatsFilter}" AutomationProperties.Name="Connection"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0">
+                                                <TextBlock Text="Direction" Style="{StaticResource StatsMuted}"/>
+                                                <ComboBox x:Name="StatisticsDirectionComboBox" SelectionChanged="StatisticsFilter_Changed"
+                                                          Style="{StaticResource StatsFilter}" AutomationProperties.Name="Direction"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <StackPanel x:Name="StatisticsCustomRangePanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0">
+                                            <TextBlock Text="From" Style="{StaticResource StatsMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <DatePicker x:Name="StatisticsCustomFromDatePicker" Style="{DynamicResource ModernDatePickerStyle}"
+                                                        AutomationProperties.Name="From date" Margin="0,0,16,0"
+                                                        SelectedDateChanged="StatisticsCustomDatePicker_SelectedDateChanged"/>
+                                            <TextBlock Text="To" Style="{StaticResource StatsMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <DatePicker x:Name="StatisticsCustomToDatePicker" Style="{DynamicResource ModernDatePickerStyle}"
+                                                        AutomationProperties.Name="To date" SelectedDateChanged="StatisticsCustomDatePicker_SelectedDateChanged"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
 
-                        <StackPanel Grid.Row="2" Name="StatisticsCustomRangePanel" Orientation="Horizontal"
-                                   Margin="0,0,0,12" Visibility="Collapsed">
-                            <TextBlock Text="From" VerticalAlignment="Center" Margin="0,0,8,0"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <DatePicker Name="StatisticsCustomFromDatePicker"
-                                       Style="{DynamicResource ModernDatePickerStyle}"
-                                       SelectedDateChanged="StatisticsCustomDatePicker_SelectedDateChanged"
-                                       Margin="0,0,16,0"/>
-                            <TextBlock Text="To" VerticalAlignment="Center" Margin="0,0,8,0"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <DatePicker Name="StatisticsCustomToDatePicker"
-                                       Style="{DynamicResource ModernDatePickerStyle}"
-                                       SelectedDateChanged="StatisticsCustomDatePicker_SelectedDateChanged"/>
-                        </StackPanel>
+                                <Border Style="{StaticResource StatsSurface}" Padding="4,7" Margin="0,0,0,14">
+                                    <UniformGrid Rows="1">
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="3,0">
+                                            <Button Tag="All" Style="{StaticResource StatsAction}" Padding="7,5"
+                                                      Click="StatisticsKpi_Click" ToolTip="View total calls in history"
+                                                      AutomationProperties.Name="Total calls, view in history">
+                                                <StackPanel>
+                                                    <TextBlock Text="Total calls" Style="{StaticResource StatsMuted}" FontSize="11"/>
+                                                    <TextBlock x:Name="StatsKpiTotal" Style="{StaticResource StatsNumber}"/>
+                                                    <TextBlock x:Name="StatsKpiDirectionHint" Style="{StaticResource StatsMuted}" FontSize="10"
+                                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Border>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="3,0">
+                                            <Button Tag="Answered" Style="{StaticResource StatsAction}" Padding="7,5"
+                                                      Click="StatisticsKpi_Click" ToolTip="View answered in history"
+                                                      AutomationProperties.Name="Answered, view in history">
+                                                <StackPanel>
+                                                    <TextBlock Text="Answered" Style="{StaticResource StatsMuted}" FontSize="11"/>
+                                                    <TextBlock x:Name="StatsKpiAnswered" Style="{StaticResource StatsNumber}" Foreground="{DynamicResource CallStatusGreenBrush}"/>
+                                                    <TextBlock x:Name="StatsKpiSuccessRate" Style="{StaticResource StatsMuted}" FontSize="10"
+                                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Border>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="3,0">
+                                            <Button Tag="Unanswered" Style="{StaticResource StatsAction}" Padding="7,5"
+                                                      Click="StatisticsKpi_Click" ToolTip="View unanswered in history"
+                                                      AutomationProperties.Name="Unanswered, view in history">
+                                                <StackPanel>
+                                                    <TextBlock Text="Unanswered" Style="{StaticResource StatsMuted}" FontSize="11"/>
+                                                    <TextBlock x:Name="StatsKpiUnanswered" Style="{StaticResource StatsNumber}"/>
+                                                    <TextBlock x:Name="StatsKpiUnansweredHint" Style="{StaticResource StatsMuted}" FontSize="10"
+                                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Border>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="11,6">
+                                            <StackPanel>
+                                                    <TextBlock Text="Talk time" Style="{StaticResource StatsMuted}" FontSize="11"/>
+                                                    <Viewbox Height="39" HorizontalAlignment="Left" StretchDirection="DownOnly">
+                                                        <TextBlock x:Name="StatsKpiTalkTime" Style="{StaticResource StatsNumber}"/>
+                                                    </Viewbox>
+                                                    <TextBlock x:Name="StatsKpiAvgTalk" Style="{StaticResource StatsMuted}" FontSize="10"
+                                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="11,6"
+                                                ToolTip="Share of outgoing calls that were answered">
+                                            <StackPanel>
+                                                    <TextBlock Text="Contact rate" Style="{StaticResource StatsMuted}" FontSize="11"/>
+                                                    <TextBlock x:Name="StatsKpiContactRate" Style="{StaticResource StatsNumber}"/>
+                                                    <TextBlock x:Name="StatsKpiRingTime" Style="{StaticResource StatsMuted}" FontSize="10"
+                                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0" Padding="3,0">
+                                            <Button Tag="Missed" Style="{StaticResource StatsAction}" Padding="7,5"
+                                                      Click="StatisticsKpi_Click" ToolTip="View missed incoming in history"
+                                                      AutomationProperties.Name="Missed incoming, view in history">
+                                                <StackPanel>
+                                                    <TextBlock Text="Missed calls" Style="{StaticResource StatsMuted}" FontSize="11"/>
+                                                    <TextBlock x:Name="StatsKpiMissed" Style="{StaticResource StatsNumber}"/>
+                                                    <TextBlock x:Name="StatsKpiFailedCancelled" Style="{StaticResource StatsMuted}" FontSize="10"
+                                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Border>
+                                    </UniformGrid>
+                                </Border>
 
-                        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
-                            <StackPanel Name="StatisticsDashboardsPanel">
-                                <TextBlock Name="StatisticsPeriodHintTextBlock" FontSize="13"
-                                          Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16"/>
-
-                                <!-- KPI row -->
-                                <Grid Margin="0,0,0,20">
+                                <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="2.1*"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*" MinWidth="205"/>
                                     </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Style="{DynamicResource StatisticsCardBorderStyle}" Margin="0,0,8,0"
-                                            Cursor="Hand" MouseLeftButtonUp="StatisticsKpi_Click" Tag="All">
+                                    <Border Style="{StaticResource StatsSurface}" Padding="17,15">
                                         <StackPanel>
-                                            <TextBlock Text="Total" Style="{DynamicResource StatisticsCardLabelStyle}"/>
-                                            <TextBlock Name="StatsKpiTotal" Style="{DynamicResource StatisticsCardValueStyle}"/>
-                                            <TextBlock Name="StatsKpiDirectionHint" Style="{DynamicResource StatisticsCardHintStyle}"/>
+                                            <DockPanel LastChildFill="True">
+                                                <TextBlock x:Name="StatsTimelineGrouping" DockPanel.Dock="Right" Style="{StaticResource StatsMuted}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Call activity" Style="{StaticResource StatsHeading}"/>
+                                            </DockPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,7,0,6">
+                                                <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBlueBrush}" Margin="0,0,6,0"/>
+                                                <TextBlock Text="Answered" Style="{StaticResource StatsMuted}" Margin="0,0,14,0"/>
+                                                <Ellipse Width="8" Height="8" Fill="{DynamicResource TextSecondaryBrush}" Opacity="0.42" Margin="0,0,6,0"/>
+                                                <TextBlock Text="Unanswered" Style="{StaticResource StatsMuted}"/>
+                                            </StackPanel>
+                                            <local:StatisticsChart x:Name="StatsTimelineChart" Height="155" LabelBrush="{DynamicResource TextSecondaryBrush}"
+                                                                   GridBrush="{DynamicResource BorderBrush}" SeriesBrush="{DynamicResource AccentBlueBrush}"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="1" Style="{DynamicResource StatisticsCardBorderStyle}" Margin="0,0,8,0"
-                                            Cursor="Hand" MouseLeftButtonUp="StatisticsKpi_Click" Tag="Answered">
+                                    <Border Grid.Column="2" Style="{StaticResource StatsSurface}">
                                         <StackPanel>
-                                            <TextBlock Text="Answered" Style="{DynamicResource StatisticsCardLabelStyle}"/>
-                                            <TextBlock Name="StatsKpiAnswered" Style="{DynamicResource StatisticsCardValueStyle}"
-                                                      Foreground="{DynamicResource AccentGreenBrush}"/>
-                                            <TextBlock Name="StatsKpiSuccessRate" Style="{DynamicResource StatisticsCardHintStyle}"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="2" Style="{DynamicResource StatisticsCardBorderStyle}" Margin="0,0,8,0"
-                                            Cursor="Hand" MouseLeftButtonUp="StatisticsKpi_Click" Tag="Unanswered">
-                                        <StackPanel>
-                                            <TextBlock Text="Unanswered" Style="{DynamicResource StatisticsCardLabelStyle}"/>
-                                            <TextBlock Name="StatsKpiUnanswered" Style="{DynamicResource StatisticsCardValueStyle}"
-                                                      Foreground="{DynamicResource AccentRedBrush}"/>
-                                            <TextBlock Name="StatsKpiUnansweredHint" Style="{DynamicResource StatisticsCardHintStyle}"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="3" Style="{DynamicResource StatisticsCardBorderStyle}" Margin="0,0,8,0">
-                                        <StackPanel>
-                                            <TextBlock Text="Talk time" Style="{DynamicResource StatisticsCardLabelStyle}"/>
-                                            <TextBlock Name="StatsKpiTalkTime" Style="{DynamicResource StatisticsCardValueStyle}"/>
-                                            <TextBlock Name="StatsKpiAvgTalk" Style="{DynamicResource StatisticsCardHintStyle}"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="4" Style="{DynamicResource StatisticsCardBorderStyle}" Margin="0,0,8,0">
-                                        <StackPanel>
-                                            <TextBlock Text="Contact rate" Style="{DynamicResource StatisticsCardLabelStyle}"/>
-                                            <TextBlock Name="StatsKpiContactRate" Style="{DynamicResource StatisticsCardValueStyle}"/>
-                                            <TextBlock Name="StatsKpiRingTime" Style="{DynamicResource StatisticsCardHintStyle}"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="5" Style="{DynamicResource StatisticsCardBorderStyle}"
-                                            Cursor="Hand" MouseLeftButtonUp="StatisticsKpi_Click" Tag="Missed">
-                                        <StackPanel>
-                                            <TextBlock Text="Missed incoming" Style="{DynamicResource StatisticsCardLabelStyle}"/>
-                                            <TextBlock Name="StatsKpiMissed" Style="{DynamicResource StatisticsCardValueStyle}"
-                                                      Foreground="{DynamicResource AccentRedBrush}"/>
-                                            <TextBlock Name="StatsKpiFailedCancelled" Style="{DynamicResource StatisticsCardHintStyle}"/>
+                                            <TextBlock Text="Call outcomes" Style="{StaticResource StatsHeading}"/>
+                                            <Border Background="{DynamicResource BackgroundLightBrush}" Height="7" CornerRadius="3" Margin="0,13,0,9">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition x:Name="StatsOutcomeAnsweredWidth"/>
+                                                        <ColumnDefinition x:Name="StatsOutcomeUnansweredWidth"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Background="{DynamicResource AccentBlueBrush}" CornerRadius="3,0,0,3" x:Name="StatsOutcomeAnsweredSegment"/>
+                                                    <Border Grid.Column="1" Background="{DynamicResource TextSecondaryBrush}" Opacity="0.42" CornerRadius="0,3,3,0"/>
+                                                </Grid>
+                                            </Border>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock x:Name="StatsOutcomeAnswered" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="6,0,0,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                                                <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Fill="{DynamicResource AccentBlueBrush}" Margin="0,0,7,0"/>
+                                                <TextBlock Text="Answered" Style="{StaticResource StatsMuted}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock x:Name="StatsOutcomeUnanswered" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="6,0,0,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                                                <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Fill="{DynamicResource TextSecondaryBrush}" Opacity="0.55" Margin="0,0,7,0"/>
+                                                <TextBlock Text="Unanswered" Style="{StaticResource StatsMuted}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,9,0,0">
+                                                <TextBlock x:Name="StatsOutcomeCancelled" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="6,0,0,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+
+                                                <TextBlock Text="Cancelled / no answer" Style="{StaticResource StatsMuted}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock x:Name="StatsOutcomeMissed" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="6,0,0,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+
+                                                <TextBlock Text="Missed incoming" Style="{StaticResource StatsMuted}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock x:Name="StatsOutcomeFailed" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="6,0,0,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+
+                                                <TextBlock Text="Technical failures" Style="{StaticResource StatsMuted}"/>
+                                            </DockPanel>
+                                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,7,0,4"/>
+                                            <DockPanel>
+                                                <TextBlock x:Name="StatsOutcomeAgentCancel" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="6,0,0,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+
+                                                <TextBlock Text="You hung up before answer" Style="{StaticResource StatsMuted}"/>
+                                            </DockPanel>
                                         </StackPanel>
                                     </Border>
                                 </Grid>
 
-                                <!-- Charts row -->
-                                <Grid Margin="0,0,0,20">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="16"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Style="{DynamicResource StatisticsCardBorderStyle}">
-                                        <StackPanel>
-                                            <TextBlock Text="Calls by day" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <ItemsControl Name="StatsDailyChartItems">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <UniformGrid Rows="1"/>
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <StackPanel VerticalAlignment="Bottom" Margin="2,0">
-                                                            <Border Height="{Binding BarHeight}" MinHeight="4"
-                                                                   VerticalAlignment="Bottom"
-                                                                   Background="{DynamicResource AccentBlueBrush}"
-                                                                   CornerRadius="3,3,0,0"
-                                                                   ToolTip="{Binding ToolTipText}"/>
-                                                            <TextBlock Text="{Binding Label}" FontSize="10"
-                                                                      Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                      HorizontalAlignment="Center" TextAlignment="Center"
-                                                                      Margin="0,6,0,0"/>
-                                                        </StackPanel>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="2" Style="{DynamicResource StatisticsCardBorderStyle}">
-                                        <StackPanel>
-                                            <TextBlock Text="Activity by hour" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
-                                            <TextBlock Name="StatsPeakHourText" FontSize="12"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                                                <ItemsControl Name="StatsHourlyChartItems">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <StackPanel Orientation="Horizontal"/>
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <StackPanel Width="28" VerticalAlignment="Bottom" Margin="1,0">
-                                                                <Border Height="{Binding BarHeight}" MinHeight="2"
-                                                                       VerticalAlignment="Bottom"
-                                                                       Background="{DynamicResource AccentGreenBrush}"
-                                                                       CornerRadius="2,2,0,0"
-                                                                       ToolTip="{Binding Total, StringFormat={}{0} calls}"/>
-                                                                <TextBlock Text="{Binding Label}" FontSize="9"
-                                                                          Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                          HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                                            </StackPanel>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </ScrollViewer>
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
+                                <Border Style="{StaticResource StatsSurface}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                                            <TextBlock x:Name="StatsPeakHourText" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource StatsMuted}"/>
+                                            <TextBlock Text="Activity by hour" Style="{StaticResource StatsHeading}"/>
+                                        </DockPanel>
+                                        <local:StatisticsChart x:Name="StatsHourlyChart" Height="98" LabelBrush="{DynamicResource TextSecondaryBrush}"
+                                                               GridBrush="{DynamicResource BorderBrush}" SeriesBrush="{DynamicResource AccentBlueBrush}"/>
+                                    </StackPanel>
+                                </Border>
 
-                                <!-- Outcome + Connection compare -->
-                                <Grid Margin="0,0,0,20">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="16"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Style="{DynamicResource StatisticsCardBorderStyle}">
+                                <UniformGrid Columns="2" Margin="0,0,-14,0">
+                                    <Border Style="{StaticResource StatsSurface}" Margin="0,0,14,14">
                                         <StackPanel>
-                                            <TextBlock Text="Outcome breakdown" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <TextBlock Name="StatsOutcomeAnswered" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"/>
-                                            <TextBlock Name="StatsOutcomeCancelled" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"/>
-                                            <TextBlock Name="StatsOutcomeAgentCancel" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"/>
-                                            <TextBlock Name="StatsOutcomeFailed" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"/>
-                                            <TextBlock Name="StatsOutcomeMissed" Style="{DynamicResource StatisticsCardHintStyle}"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="2" Style="{DynamicResource StatisticsCardBorderStyle}" Name="StatsConnectionComparePanel">
-                                        <StackPanel>
-                                            <TextBlock Text="By connection" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <ItemsControl Name="StatsConnectionCompareItems">
+                                            <TextBlock Text="Top numbers" Style="{StaticResource StatsHeading}" Margin="0,0,0,10"/>
+                                            <ItemsControl x:Name="StatsTopNumbersItems">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
-                                                               Padding="0,0,0,10" Margin="0,0,0,10">
-                                                            <StackPanel>
-                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
-                                                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                                <TextBlock Text="{Binding Detail}" FontSize="12"
-                                                                          Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
-                                                            </StackPanel>
-                                                        </Border>
+                                                        <Button Style="{StaticResource StatsAction}" Tag="{Binding PhoneNumber}"
+                                                                Click="StatisticsTopNumber_Click" ToolTip="View calls in history">
+                                                            <DockPanel>
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Style="{StaticResource StatsMuted}" Margin="6,0,0,0"/>
+                                                                <TextBlock Text="{Binding PhoneNumber}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            </DockPanel>
+                                                        </Button>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                            <TextBlock x:Name="StatsTopNumbersEmptyText" Text="No calls for these filters" Style="{StaticResource StatsMuted}"/>
                                         </StackPanel>
                                     </Border>
-                                </Grid>
-
-                                <!-- Transport + CRM -->
-                                <Grid Margin="0,0,0,20">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="16"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Style="{DynamicResource StatisticsCardBorderStyle}">
+                                    <Border x:Name="StatsCallerIdPanel" Style="{StaticResource StatsSurface}" Margin="0,0,14,14">
                                         <StackPanel>
-                                            <TextBlock Text="SIP vs WebRTC" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <ItemsControl Name="StatsTransportItems">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <TextBlock Text="{Binding Detail}" FontSize="12"
-                                                                  Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <TextBlock Name="StatsTransportEmptyText" FontSize="12"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"
-                                                      Text="No transport data for this filter"/>
+                                            <TextBlock Text="Outbound phone numbers" Style="{StaticResource StatsHeading}" Margin="0,0,0,12"/>
+                                            <ItemsControl x:Name="StatsCallerIdItems" ItemTemplate="{StaticResource StatsDetailRow}"/>
+                                            <TextBlock x:Name="StatsCallerIdEmptyText" Text="No outbound numbers for these filters"
+                                                       Style="{StaticResource StatsMuted}" Visibility="Collapsed"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="2" Style="{DynamicResource StatisticsCardBorderStyle}" Name="StatsCrmPanel">
+                                    <Border x:Name="StatsTransportPanel" Style="{StaticResource StatsSurface}" Margin="0,0,14,14">
                                         <StackPanel>
-                                            <TextBlock Text="AmoCRM" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <TextBlock Name="StatsCrmLinked" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"
-                                                      Cursor="Hand" MouseLeftButtonUp="StatisticsCrmMetric_Click" Tag="CrmLinkedToLead"/>
-                                            <TextBlock Name="StatsCrmSentToContact" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"
-                                                      Cursor="Hand" MouseLeftButtonUp="StatisticsCrmMetric_Click" Tag="CrmSentToContact"/>
-                                            <TextBlock Name="StatsCrmRecorded" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"
-                                                      Cursor="Hand" MouseLeftButtonUp="StatisticsCrmMetric_Click" Tag="CrmWithRecording"/>
-                                            <TextBlock Name="StatsCrmUploaded" Style="{DynamicResource StatisticsCardHintStyle}" Margin="0,0,0,6"
-                                                      Cursor="Hand" MouseLeftButtonUp="StatisticsCrmMetric_Click" Tag="CrmUploadedToAmo"/>
-                                            <TextBlock Name="StatsCrmUploadIssues" Style="{DynamicResource StatisticsCardHintStyle}"
-                                                      Cursor="Hand" MouseLeftButtonUp="StatisticsCrmMetric_Click" Tag="CrmRecordingNotInAmo"/>
+                                            <TextBlock Text="Call transport" Style="{StaticResource StatsHeading}" Margin="0,0,0,12"/>
+                                            <ItemsControl x:Name="StatsTransportItems" ItemTemplate="{StaticResource StatsDetailRow}"/>
+                                            <TextBlock x:Name="StatsTransportEmptyText" Text="No transport data for these filters"
+                                                       Style="{StaticResource StatsMuted}" Visibility="Collapsed"/>
                                         </StackPanel>
                                     </Border>
-                                </Grid>
-
-                                <!-- Caller ID + Top numbers -->
-                                <Grid Margin="0,0,0,12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="16"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Style="{DynamicResource StatisticsCardBorderStyle}" Name="StatsCallerIdPanel">
+                                    <Border x:Name="StatsConnectionComparePanel" Style="{StaticResource StatsSurface}" Margin="0,0,14,14">
                                         <StackPanel>
-                                            <TextBlock Text="Outbound Caller ID" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <ItemsControl Name="StatsCallerIdItems">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <TextBlock Text="{Binding Detail}" FontSize="12"
-                                                                  Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <TextBlock Name="StatsCallerIdEmptyText" FontSize="12"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"
-                                                      Text="No Caller ID data in this period"/>
+                                            <TextBlock Text="By connection" Style="{StaticResource StatsHeading}" Margin="0,0,0,12"/>
+                                            <ItemsControl x:Name="StatsConnectionCompareItems" ItemTemplate="{StaticResource StatsDetailRow}"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="2" Style="{DynamicResource StatisticsCardBorderStyle}">
+                                    <Border x:Name="StatsCrmPanel" Style="{StaticResource StatsSurface}" Margin="0,0,14,14">
                                         <StackPanel>
-                                            <TextBlock Text="Top numbers" FontSize="15" FontWeight="SemiBold"
-                                                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                                            <TextBlock Text="Click a row to view in history" FontSize="11"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                                            <ItemsControl Name="StatsTopNumbersItems">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border Padding="8,6" Margin="0,0,0,4" CornerRadius="4"
-                                                               Background="{DynamicResource BackgroundDarkBrush}"
-                                                               Cursor="Hand" MouseLeftButtonUp="StatisticsTopNumber_Click"
-                                                               Tag="{Binding PhoneNumber}">
-                                                            <Grid>
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="*"/>
-                                                                    <ColumnDefinition Width="Auto"/>
-                                                                </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{Binding PhoneNumber}"
-                                                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                                <TextBlock Grid.Column="1" Text="{Binding Detail}"
-                                                                          Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
-                                                            </Grid>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <TextBlock Name="StatsTopNumbersEmptyText" FontSize="12"
-                                                      Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"
-                                                      Text="No calls in this period"/>
+                                            <TextBlock Text="amoCRM" Style="{StaticResource StatsHeading}" Margin="0,0,0,10"/>
+                                            <Button Style="{StaticResource StatsAction}" Click="StatisticsCrmMetric_Click" Tag="CrmLinkedToLead"
+                                                    ToolTip="View calls in history">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="StatsCrmLinked" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                                    <TextBlock Text="Linked to a deal" Style="{StaticResource StatsMuted}"/>
+                                                </DockPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource StatsAction}" Click="StatisticsCrmMetric_Click" Tag="CrmSentToContact"
+                                                    ToolTip="View calls in history">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="StatsCrmSentToContact" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                                    <TextBlock Text="Sent to a contact" Style="{StaticResource StatsMuted}"/>
+                                                </DockPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource StatsAction}" Click="StatisticsCrmMetric_Click" Tag="CrmWithRecording"
+                                                    ToolTip="View calls in history">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="StatsCrmRecorded" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                                    <TextBlock Text="Local recording saved" Style="{StaticResource StatsMuted}"/>
+                                                </DockPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource StatsAction}" Click="StatisticsCrmMetric_Click" Tag="CrmUploadedToAmo"
+                                                    ToolTip="View calls in history">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="StatsCrmUploaded" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                                    <TextBlock Text="Recording sent" Style="{StaticResource StatsMuted}"/>
+                                                </DockPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource StatsAction}" Click="StatisticsCrmMetric_Click" Tag="CrmRecordingNotInAmo"
+                                                    ToolTip="View calls in history">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="StatsCrmUploadIssues" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                                    <TextBlock Text="Local recordings not sent" Style="{StaticResource StatsMuted}"/>
+                                                </DockPanel>
+                                            </Button>
                                         </StackPanel>
                                     </Border>
-                                </Grid>
-
-                                <TextBlock Name="StatisticsLegacyHintTextBlock"
-                                          Text="Calls before dual-line tracking may appear under the main connection in exports."
-                                          FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                                          TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+                                </UniformGrid>
+                                <TextBlock x:Name="StatisticsLegacyHintTextBlock" Text="Some older calls have no saved connection and are counted under the main line."
+                                           Style="{StaticResource StatsMuted}" TextWrapping="Wrap" Visibility="Collapsed"/>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+                    <Grid x:Name="SettingsWorkspace" Visibility="Collapsed"/>
                     </Grid>
                     <Button x:Name="ProfileConnectionNotice" Grid.Column="1" Panel.ZIndex="2"
                             HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,20,0,0"
