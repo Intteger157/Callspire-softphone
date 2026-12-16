@@ -2713,55 +2713,6 @@ namespace Softphone
             }, TaskContinuationOptions.OnlyOnRanToCompletion);
         }
 
-        private void AboutButton_Click(object sender, RoutedEventArgs e)
-        {
-            UpdateButtonSelection(AboutButton);
-            ShowView(AboutSettingsView);
-            
-            // Загружаем текущую версию приложения
-            string currentVersion = UpdateService.GetCurrentVersion();
-            VersionTextBlock.Text = $"Version: {currentVersion}";
-        }
-        
-        private async void CheckForUpdatesButton_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                CheckForUpdatesButton.IsEnabled = false;
-                CheckForUpdatesButton.Content = "Checking...";
-                
-                MainWindow.Log("[SettingsPane] Manual update check initiated");
-                
-                var updateBundle = await UpdateService.CheckGitHubAsync(forceCheck: true);
-                string currentVersion = UpdateService.GetCurrentVersion();
-
-                if (updateBundle.HasUpgrade(currentVersion))
-                {
-                    _host.OpenUpdateWindow(updateBundle, currentVersion);
-                }
-                else
-                {
-                    CustomMessageBox.Show($"You are using the latest version ({currentVersion}).", 
-                        "No Updates Available", MessageBoxButton.OK, MessageBoxImage.Information, _host);
-                }
-            }
-            catch (Exception ex)
-            {
-                MainWindow.Log($"[SettingsPane] Error checking for updates: {ex.Message}");
-                CustomMessageBox.Show(
-                    $"Could not check for updates:\n\n{ex.Message}\n\nPlease check your internet connection and try again.",
-                    "Update Check Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning,
-                    _host);
-            }
-            finally
-            {
-                CheckForUpdatesButton.IsEnabled = true;
-                CheckForUpdatesButton.Content = "Check for updates";
-            }
-        }
-        
         private void UpdateWebRtcStatus()
         {
             // Отменяем предыдущий отложенный вызов, если он есть

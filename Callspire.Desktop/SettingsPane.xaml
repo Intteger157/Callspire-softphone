@@ -460,14 +460,7 @@
                         
 
                         
-                        <!-- Updates Section -->
-                        <Border Grid.Row="3"
-                                Background="{DynamicResource BackgroundMediumBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="20"
-                                Margin="0,0,0,20">
+                        <Border Grid.Row="3" Style="{StaticResource SettingsGroup}">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                     <ic:SymbolIcon Symbol="ArrowDownload"
@@ -477,59 +470,62 @@
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,10,0"/>
                                     <TextBlock Text="Updates"
-                                              FontSize="16"
-                                              FontWeight="SemiBold"
-                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Style="{StaticResource SettingsGroupTitle}"
                                               VerticalAlignment="Center"/>
                                 </StackPanel>
-                                
-                                <TextBlock Text="Updates are checked automatically once per day when the application starts."
-                                          FontSize="13"
-                                          Foreground="{DynamicResource TextSecondaryBrush}"
-                                          TextWrapping="Wrap"
-                                          Margin="0,0,0,16"
-                                          LineHeight="20"/>
-                                
-                                <Button Name="CheckForUpdatesButton"
-                                        Content="Check for updates"
-                                        Background="{DynamicResource AccentBlueBrush}"
-                                        Foreground="White"
-                                        BorderThickness="0"
-                                        Padding="20,10"
-                                        FontSize="13"
-                                        FontWeight="SemiBold"
-                                        Cursor="Hand"
-                                        Click="CheckForUpdatesButton_Click"
-                                        HorizontalAlignment="Left"
-                                        MinWidth="160"
-                                        Height="38">
-                                    <Button.Style>
-                                        <Style TargetType="Button">
-                                            <Setter Property="Template">
-                                                <Setter.Value>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border Background="{TemplateBinding Background}"
-                                                                CornerRadius="6"
-                                                                SnapsToDevicePixels="True">
-                                                            <ContentPresenter HorizontalAlignment="Center"
-                                                                              VerticalAlignment="Center"
-                                                                              Margin="{TemplateBinding Padding}"/>
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
-                                                            </Trigger>
-                                                            <Trigger Property="IsEnabled" Value="False">
-                                                                <Setter Property="Background" Value="#4A4A4A"/>
-                                                                <Setter Property="Foreground" Value="#6A6A6A"/>
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Setter.Value>
-                                            </Setter>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
+
+                                <StackPanel x:Name="UpdateCheckPanel">
+                                    <TextBlock x:Name="UpdateCheckStatus" Text="Updates are checked automatically at startup."
+                                               Style="{StaticResource SettingsDescription}" Margin="0,0,0,14"/>
+                                    <Button x:Name="CheckForUpdatesButton" Content="Check for updates" HorizontalAlignment="Left"
+                                            Style="{StaticResource ConnectionOutlineButtonStyle}" Click="CheckForUpdatesButton_Click"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="AvailableUpdatePanel" Visibility="Collapsed">
+                                    <TextBlock x:Name="AvailableUpdateTitle" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap"/>
+                                    <Border Background="{DynamicResource AccentSubtleBrush}" CornerRadius="8"
+                                            Padding="14,10" Margin="0,10,0,0">
+                                        <Grid HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="Current version" Style="{StaticResource SettingsDescription}"/>
+                                                <TextBlock x:Name="CurrentUpdateVersion" FontSize="15" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <ic:SymbolIcon Grid.Column="1" Symbol="ArrowRight" Width="18" Height="18"
+                                                           Margin="20,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="New version" Style="{StaticResource SettingsDescription}"/>
+                                                <TextBlock x:Name="AvailableUpdateVersion" FontSize="15" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentTextBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Text="Windows may ask for administrator permission when you start the installer."
+                                               Style="{StaticResource SettingsDescription}" Margin="0,12,0,0"/>
+                                    <WrapPanel Margin="0,12,0,0">
+                                        <Button x:Name="UpdateInstallerButton" Content="Download update" Margin="0,0,8,4"
+                                                Style="{StaticResource ConnectionAccentButtonStyle}"
+                                                Click="UpdateInstallerButton_Click"/>
+                                        <Button x:Name="ViewUpdateReleaseButton" Content="View release on GitHub" Margin="0,0,0,4"
+                                                Style="{StaticResource ConnectionOutlineButtonStyle}"
+                                                Click="ViewUpdateReleaseButton_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="UpdateInstallerStatus" Visibility="Collapsed" Margin="0,8,0,0"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Style="{StaticResource SettingsDescription}"/>
+                                    <ProgressBar x:Name="UpdateDownloadProgress" Visibility="Collapsed"
+                                                 Height="4" Margin="0,8,0,0" Minimum="0" Maximum="100"
+                                                 AutomationProperties.Name="Update download progress"
+                                                 Background="{DynamicResource BorderBrush}"
+                                                 Foreground="{DynamicResource AccentBlueBrush}"/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
             </Grid>

@@ -20,7 +20,8 @@ public partial class MainWindow
             OpenSettings();
     }
 
-    private void OpenSettings(bool showAudio = false, bool showIntegrations = false, bool showConnections = false)
+    private void OpenSettings(bool showAudio = false, bool showIntegrations = false, bool showConnections = false,
+        bool showAbout = false)
     {
         if (SettingsWorkspace.Visibility != Visibility.Visible)
             _viewBeforeSettings = HistoryView.IsVisible ? HistoryView : StatisticsView.IsVisible ? StatisticsView : DialerView;
@@ -29,6 +30,8 @@ public partial class MainWindow
         {
             _settingsPane = new SettingsPane(this);
             SettingsWorkspace.Children.Add(_settingsPane);
+            if (_availableUpdate is { } update)
+                _settingsPane.ShowAvailableUpdate(update.Info, update.CurrentVersion);
         }
 
         ShowView(SettingsWorkspace);
@@ -39,6 +42,8 @@ public partial class MainWindow
             _settingsPane.ShowIntegrationsSettings();
         else if (showConnections)
             _settingsPane.ShowConnectionSettings();
+        else if (showAbout)
+            _settingsPane.ShowAboutSettings();
         _settingsPane.FocusSelectedSection();
     }
 
