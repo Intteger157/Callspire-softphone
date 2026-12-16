@@ -655,69 +655,6 @@ namespace Softphone
             }
         }
         
-        /// <summary>
-        /// Проверяет наличие новой версии при запуске приложения
-        /// </summary>
-        private async System.Threading.Tasks.Task CheckForUpdatesOnStartupAsync()
-        {
-            try
-            {
-                // Небольшая задержка, чтобы не мешать загрузке приложения
-                await System.Threading.Tasks.Task.Delay(3000);
-                
-                Log("[MainWindow] Checking for updates on startup...");
-                
-                var updateBundle = await UpdateService.CheckGitHubAsync();
-                string currentVersion = UpdateService.GetCurrentVersion();
-
-                if (updateBundle.HasUpgrade(currentVersion))
-                {
-                    Log("[MainWindow] New version available!");
-                    
-                    // Показываем окно уведомления о новой версии
-                    Dispatcher.Invoke(() =>
-                    {
-                        // If already open, bring to front (do not block MainWindow).
-                        var existing = Application.Current?.Windows.OfType<UpdateAvailableWindow>().FirstOrDefault();
-                        if (existing != null)
-                        {
-                            try
-                            {
-                                if (existing.WindowState == WindowState.Minimized)
-                                    existing.WindowState = WindowState.Normal;
-                                existing.Activate();
-                                existing.Focus();
-                            }
-                            catch { }
-                            return;
-                        }
-
-                        var updateWindow = new UpdateAvailableWindow(updateBundle, currentVersion);
-                        CenterNonOwnedWindowOverThis(updateWindow);
-                        updateWindow.Show();
-                        try
-                        {
-                            updateWindow.Activate();
-                            updateWindow.Focus();
-                        }
-                        catch { }
-                    });
-                }
-                else
-                {
-                    Log("[MainWindow] Application is up to date.");
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"[MainWindow] Error checking for updates on startup: {ex.Message}");
-                Log($"[MainWindow] Stack trace: {ex.StackTrace}");
-                // Не показываем ошибку пользователю при автоматической проверке
-                // Ошибки логируются для отладки
-            }
-        }
-        
-        
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             // One-time first-load migration: если MainConnectionTransport не выставлен,

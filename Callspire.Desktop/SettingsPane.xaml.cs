@@ -2737,30 +2737,7 @@ namespace Softphone
 
                 if (updateBundle.HasUpgrade(currentVersion))
                 {
-                    // If already open, bring to front (do not block Settings/Main windows).
-                    var existing = Application.Current?.Windows.OfType<UpdateAvailableWindow>().FirstOrDefault();
-                    if (existing != null)
-                    {
-                        try
-                        {
-                            if (existing.WindowState == WindowState.Minimized)
-                                existing.WindowState = WindowState.Normal;
-                            existing.Activate();
-                            existing.Focus();
-                        }
-                        catch { }
-                        return;
-                    }
-
-                    var updateWindow = new UpdateAvailableWindow(updateBundle, currentVersion);
-                    WindowWorkAreaHelper.CenterOverHost(updateWindow, _host);
-                    updateWindow.Show();
-                    try
-                    {
-                        updateWindow.Activate();
-                        updateWindow.Focus();
-                    }
-                    catch { }
+                    _host.OpenUpdateWindow(updateBundle, currentVersion);
                 }
                 else
                 {

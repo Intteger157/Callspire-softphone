@@ -662,6 +662,58 @@
                                 </Grid>
                             </Grid>
                         </Border>
+
+                        <Grid x:Name="StartupUpdateNotice" Grid.ColumnSpan="2"
+                              Visibility="Collapsed" Width="224" Margin="0,0,16,16"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                            <Border Background="{DynamicResource PopupBackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                    CornerRadius="16" Padding="12">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=InlineCallCard}" Value="Visible">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="32" Height="32" CornerRadius="9" VerticalAlignment="Top"
+                                            Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,9,0">
+                                        <ic:SymbolIcon Symbol="ArrowDownload" Width="17" Height="17"
+                                                       Foreground="{DynamicResource AccentTextBrush}"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StartupUpdateNoticeTitle" Text="Update available"
+                                                   FontSize="13" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                                        <TextBlock x:Name="StartupUpdateNoticeVersion" FontSize="12" Margin="0,2,0,0"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    </StackPanel>
+                                    <Button x:Name="StartupUpdateDismissButton" Grid.Column="2"
+                                            Style="{StaticResource CompactDialogCloseButtonStyle}"
+                                            Width="30" Height="30" Margin="2,-3,-5,0"
+                                            ToolTip="Dismiss update notification"
+                                            AutomationProperties.Name="Dismiss update notification" Click="DismissStartupUpdate_Click"/>
+                                    <Button Grid.Row="1" Grid.ColumnSpan="3" x:Name="StartupUpdateViewButton"
+                                            Content="View update" HorizontalAlignment="Right" Margin="0,9,0,0"
+                                            Padding="12,5" MinHeight="30" FontSize="12"
+                                            Background="{DynamicResource AccentBlueBrush}" Foreground="White"
+                                            Style="{StaticResource CompactDialogActionStyle}" Click="ViewStartupUpdate_Click"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
                     </Grid>
 
                     <!-- History View -->
