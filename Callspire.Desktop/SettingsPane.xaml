@@ -1361,7 +1361,8 @@
                     </StackPanel>
 
                     <!-- Audio Settings View -->
-                    <StackPanel Name="AudioSettingsView" Visibility="Collapsed" Margin="22,16,12,16">
+                    <StackPanel Name="AudioSettingsView" Visibility="Collapsed" Margin="22,16,12,16"
+                                IsVisibleChanged="AudioSettingsView_IsVisibleChanged">
                         <StackPanel.Resources>
                             <Style x:Key="AudioSectionTitleStyle" TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
@@ -1426,6 +1427,36 @@
                                 </Grid>
                                 <TextBlock Text="These devices apply to SIP calls. For WebRTC, use Audio devices during a call."
                                            Style="{StaticResource AudioHintStyle}" Margin="0,10,0,0"/>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+                                        Margin="0,12,0,0" Padding="0,12,0,0">
+                                    <DockPanel LastChildFill="True">
+                                        <Button x:Name="MicrophoneTestButton" DockPanel.Dock="Right" Content="Test microphone"
+                                                Style="{StaticResource ConnectionOutlineButtonStyle}"
+                                                MinWidth="118" VerticalAlignment="Center" Margin="16,0,0,0"
+                                                IsEnabled="False" Click="MicrophoneTestButton_Click"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Input level" Style="{StaticResource AudioLabelStyle}"/>
+                                            <ProgressBar x:Name="MicrophoneLevel" Height="6" Maximum="1"
+                                                         AutomationProperties.Name="Microphone input level"
+                                                         Foreground="{DynamicResource AccentTextBrush}"
+                                                         Background="{DynamicResource TextSecondaryBrush}">
+                                                <ProgressBar.Template>
+                                                    <ControlTemplate TargetType="ProgressBar">
+                                                        <Grid x:Name="PART_Track">
+                                                            <Border Background="{TemplateBinding Background}"
+                                                                    Opacity="0.22" CornerRadius="3"/>
+                                                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                                                    Background="{TemplateBinding Foreground}" CornerRadius="3"/>
+                                                        </Grid>
+                                                    </ControlTemplate>
+                                                </ProgressBar.Template>
+                                            </ProgressBar>
+                                            <TextBlock x:Name="MicrophoneTestStatus" Style="{StaticResource AudioHintStyle}"
+                                                       Margin="0,5,0,0" MinHeight="16"
+                                                       AutomationProperties.LiveSetting="Polite"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 

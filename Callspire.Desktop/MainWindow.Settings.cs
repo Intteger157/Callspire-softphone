@@ -8,6 +8,10 @@ public partial class MainWindow
     private SettingsPane? _settingsPane;
     private Grid? _viewBeforeSettings;
 
+    internal bool IsCallInProgress => _inlineCall != null || OriginateCoordinator.IsPending ||
+        CallHandlingHelpers.FindExistingCallWindow() != null || CallHandlingHelpers.IsWebRtcCallActive() ||
+        _sipService?.IsInCall == true || _sipService2?.IsInCall == true;
+
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         if (SettingsWorkspace.Visibility == Visibility.Visible)

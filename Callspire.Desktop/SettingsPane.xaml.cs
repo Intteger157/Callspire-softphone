@@ -792,7 +792,8 @@ namespace Softphone
                 StopRingtonePreview();
 
             ConnectionSettingsView.Visibility = Visibility.Collapsed;
-            AudioSettingsView.Visibility = Visibility.Collapsed;
+            if (view != AudioSettingsView)
+                AudioSettingsView.Visibility = Visibility.Collapsed;
             GeneralSettingsView.Visibility = Visibility.Collapsed;
             AppearanceSettingsView.Visibility = Visibility.Collapsed;
             AdvancedSettingsView.Visibility = Visibility.Collapsed;
@@ -4575,6 +4576,7 @@ namespace Softphone
                 _loadingAudioDevices = false;
                 SaveAudioSettingsButton.IsEnabled = true;
                 RingtonePreviewButton.IsEnabled = true;
+                UpdateMicrophoneTestAvailability();
             }
         }
 
@@ -4646,6 +4648,7 @@ namespace Softphone
                 return;
             }
 
+            _microphoneTestCancellation?.Cancel();
             var output = RingtoneDeviceComboBox.SelectedItem as RingtoneOutputDeviceInfo;
             _ringtonePreview = new RingtoneService();
             _ringtonePreview.Configure(output?.Id, SelectedRingtoneVolume, SelectedRingtoneMode);
@@ -4677,6 +4680,13 @@ namespace Softphone
             if (AudioSettingsStatus != null)
                 AudioSettingsStatus.Text = string.Empty;
 
+            if (sender == MicrophoneComboBox && MicrophoneTestStatus != null)
+            {
+                _microphoneTestCancellation?.Cancel();
+                UpdateMicrophoneTestAvailability();
+                SetMicrophoneTestStatus(MicrophoneTestHint);
+            }
+
             if (_ringtonePreview != null && (sender == RingtoneDeviceComboBox || sender == RingtoneSoundComboBox))
                 StopRingtonePreview();
         }
@@ -4700,7 +4710,11 @@ namespace Softphone
             AudioSettingsStatus.Text = message;
         }
 
-        internal void OnNavigatedAway() => StopRingtonePreview();
+        internal void OnNavigatedAway()
+        {
+            _microphoneTestCancellation?.Cancel();
+            StopRingtonePreview();
+        }
 
         private void SettingsPane_KeyDown(object sender, KeyEventArgs e)
         {
@@ -4711,7 +4725,7 @@ namespace Softphone
 
         private void Host_Closed(object? sender, EventArgs e)
         {
-            StopRingtonePreview();
+            OnNavigatedAway();
             _host.Activated -= Host_Activated;
             _host.Closed -= Host_Closed;
             _host.OnConnectionStatusChanged -= UpdateConnectionStatusFromMainWindow;
