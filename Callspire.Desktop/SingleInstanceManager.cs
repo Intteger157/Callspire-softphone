@@ -210,7 +210,7 @@ namespace Softphone
 
                     if (message == ActivateMessage)
                         WindowForegroundHelper.RequestUserAttention(mainWindow);
-                    else if (message.StartsWith("callspire://", StringComparison.OrdinalIgnoreCase))
+                    else if (Softphone.Platform.ProtocolActivation.LooksLikeProtocolUrl(message))
                         mainWindow.HandleProtocolMessage(message);
                 }
 

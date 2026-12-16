@@ -115,8 +115,8 @@ namespace Softphone
             string? protocolArg = null;
             if (e.Args != null && e.Args.Length > 0)
             {
-                protocolArg = e.Args[0];
-                if (protocolArg.StartsWith("callspire://", StringComparison.OrdinalIgnoreCase))
+                protocolArg = Softphone.Platform.ProtocolActivation.FindInArgs(e.Args);
+                if (protocolArg != null)
                 {
                     if (!isFirstInstance || SingleInstanceManager.AnotherInstanceIsRunning())
                     {
@@ -160,6 +160,11 @@ namespace Softphone
             try
             {
                 Debug.WriteLine($"[App] Handling callspire protocol: {LogSanitizer.RedactUrlWithToken(protocolUrl)}");
+                if (protocolUrl.StartsWith("tel:", StringComparison.OrdinalIgnoreCase))
+                {
+                    (this.MainWindow as MainWindow)?.HandleProtocolMessage(protocolUrl);
+                    return;
+                }
                 
                 // Парсим URL
                 if (!Uri.TryCreate(protocolUrl, UriKind.Absolute, out Uri? uri))
@@ -242,6 +247,7 @@ namespace Softphone
         private (string phoneNumber, long? leadId)? _pendingBrowserCall = null;
         private string? _pendingProtocolCall = null;
         internal bool HasPendingBrowserCall => _pendingBrowserCall.HasValue ||
+            (_pendingProtocolCall?.StartsWith("tel:", StringComparison.OrdinalIgnoreCase) == true) ||
             (Uri.TryCreate(_pendingProtocolCall, UriKind.Absolute, out var uri) && uri.Host == "call");
         // Pending provisioning request that arrived via ``callspire://provision``
         // before MainWindow existed. Consumed by GetPendingProvision.

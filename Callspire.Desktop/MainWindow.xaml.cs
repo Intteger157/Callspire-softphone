@@ -248,6 +248,7 @@ namespace Softphone
             {
                 try
                 {
+                    ProtocolRegistrar.RegisterTelephoneHandler();
                     if (!ProtocolRegistrar.IsProtocolRegistered())
                     {
                         Log("[MainWindow] Protocol not registered, registering...");
@@ -3801,6 +3802,13 @@ namespace Softphone
             try
             {
                 Log($"[MainWindow] HandleProtocolMessage called: {LogSanitizer.RedactUrlWithToken(protocolUrl)}");
+                if (protocolUrl.StartsWith("tel:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var number = Uri.UnescapeDataString(protocolUrl.Substring(4).Split(';', '?')[0]);
+                    if (!string.IsNullOrWhiteSpace(number))
+                        InitiateCallFromBrowser(number, null);
+                    return;
+                }
                 
                 // Парсим URL протокола
                 if (!Uri.TryCreate(protocolUrl, UriKind.Absolute, out Uri? uri))

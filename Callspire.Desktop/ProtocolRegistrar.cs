@@ -104,8 +104,39 @@ namespace Softphone
         }
 
         /// <summary>
-        /// Проверяет, зарегистрирован ли протокол полностью (все необходимые ключи и значения)
+        /// Registers Callspire as an available telephone handler for the current user.
         /// </summary>
+        public static bool RegisterTelephoneHandler()
+        {
+            try
+            {
+                string exePath = GetExecutablePath();
+                if (string.IsNullOrEmpty(exePath)) return false;
+
+                using var handler = Registry.CurrentUser.CreateSubKey(@"Software\Classes\Callspire.Telephone");
+                handler.SetValue("", "Callspire", RegistryValueKind.String);
+                handler.SetValue("URL Protocol", "", RegistryValueKind.String);
+                using var icon = handler.CreateSubKey("DefaultIcon");
+                icon.SetValue("", $"\"{exePath}\",0", RegistryValueKind.String);
+                using var command = handler.CreateSubKey(@"shell\open\command");
+                command.SetValue("", $"\"{exePath}\" \"%1\"", RegistryValueKind.String);
+                using var capabilities = Registry.CurrentUser.CreateSubKey(@"Software\Callspire\Capabilities");
+                capabilities.SetValue("ApplicationName", "Callspire", RegistryValueKind.String);
+                capabilities.SetValue("ApplicationDescription", "Callspire softphone", RegistryValueKind.String);
+                using var associations = capabilities.CreateSubKey("URLAssociations");
+                associations.SetValue("tel", "Callspire.Telephone", RegistryValueKind.String);
+                using var registered = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications");
+                registered.SetValue("Callspire", @"Software\Callspire\Capabilities", RegistryValueKind.String);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MainWindow.Log($"[ProtocolRegistrar] Error registering telephone handler: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>Checks whether the Callspire protocol is registered.</summary>
         public static bool IsProtocolRegistered()
         {
             try
