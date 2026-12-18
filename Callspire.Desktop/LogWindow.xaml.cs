@@ -6,8 +6,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Shell;
 using Microsoft.Win32;
 
 namespace Softphone
@@ -287,7 +285,7 @@ namespace Softphone
                     DefaultExt = "txt"
                 };
 
-                if (saveDialog.ShowDialog() != true)
+                if (saveDialog.ShowDialog(this) != true)
                     return;
 
                 // Экспортируем из файла лога — там полный лог за день без ограничений.
@@ -320,13 +318,14 @@ namespace Softphone
                     File.WriteAllText(saveDialog.FileName, textToExport);
                 }
 
-                CustomMessageBox.Show(
-                    $"Logs exported successfully to:\n{saveDialog.FileName}" +
-                    (exportedFromFile ? "\n\n(Full log file — complete history)" : "\n\n(UI buffer only — may be incomplete)"),
-                    "Export Success",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information,
-                    this);
+                var confirmation = new LogExportWindow(saveDialog.FileName, exportedFromFile);
+                if (WindowForegroundHelper.IsElevatedForegroundActive)
+                    WindowForegroundHelper.ShowDialogAboveAll(confirmation, this);
+                else
+                {
+                    confirmation.Owner = this;
+                    confirmation.ShowDialog();
+                }
             }
             catch (Exception ex)
             {

@@ -113,7 +113,6 @@ namespace Softphone
         private DateTime _lastResetUtc = DateTime.MinValue;
         private readonly ConcurrentDictionary<string, DateTime> _incomingCallDedup = new();
         private System.Threading.Timer? _watchdogTimer;
-        private System.Threading.Timer? _linkQualityTimer;
         private int _watchdogInFlight = 0;
         private readonly object _linkLock = new();
         private long _linkRecv = -1;
@@ -737,6 +736,13 @@ namespace Softphone
                     return;
                 }
                 
+                if (type == "webrtc_diagnostic")
+                {
+                    if (evt.TryGetProperty("data", out var diagnostic) && diagnostic.ValueKind == JsonValueKind.Object)
+                        FileLogService.Instance.Enqueue($"[WebRTC Diagnostics] {AppLog.Sanitize(diagnostic.GetRawText())}");
+                    return;
+                }
+
                 // Логируем только критичные события (без полного JSON)
                 if (type == "reg_failed" || type == "ua_registration_failed" || type == "error" || type == "ws_disconnected")
                 {
@@ -2257,10 +2263,13 @@ namespace Softphone
 
         private void PublishWebRtcLinkQuality(JsonElement data)
         {
-            WebRtcCallState state;
-            lock (_lock) state = _state;
-            if (state != WebRtcCallState.Connected) return;
             if (data.ValueKind != JsonValueKind.Object) return;
+            string? sessionId = ReadStatString(data, "sessionId");
+            lock (_lock)
+            {
+                if (_state != WebRtcCallState.Connected) return;
+                if (sessionId != null && !string.IsNullOrEmpty(_activeSessionId) && sessionId != _activeSessionId) return;
+            }
 
             string? ice = ReadStatString(data, "iceConnectionState");
             if (ice is "failed" or "disconnected" or "closed")
@@ -2436,26 +2445,6 @@ namespace Softphone
                     });
                 }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15));
 
-                _linkQualityTimer ??= new System.Threading.Timer(_ =>
-                {
-                    try
-                    {
-                        IWebRtcEngineHost? qualityEngine;
-                        WebRtcCallState qualityState;
-                        lock (_lock)
-                        {
-                            qualityEngine = _engine;
-                            qualityState = _state;
-                        }
-                        if (qualityEngine == null || !qualityEngine.IsInitialized) return;
-                        if (qualityState != WebRtcCallState.Connected) return;
-                        _ = qualityEngine.SendAsync(new { cmd = "getStats", slot = _slot });
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLog.Log($"[WebRtcService] link quality poll: {ex.Message}");
-                    }
-                }, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(3));
             }
         }
         
@@ -2472,11 +2461,6 @@ namespace Softphone
                     _watchdogTimer = null;
                     System.Threading.Interlocked.Exchange(ref _watchdogInFlight, 0);
                     AppLog.Log("[WebRtcService] Watchdog timer stopped");
-                }
-                if (_linkQualityTimer != null)
-                {
-                    _linkQualityTimer.Dispose();
-                    _linkQualityTimer = null;
                 }
             }
         }

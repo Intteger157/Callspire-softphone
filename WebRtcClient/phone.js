@@ -933,7 +933,7 @@ window.SoftphoneWebRtc = (function () {
                 }
                 
                 // КРИТИЧНО: Подписываемся на события СРАЗУ, чтобы не пропустить sending/sdp события
-                wireSessionEvents(e.session, e.originator);
+                wireSessionEvents(e.session, e.originator, e.request?.call_id);
                 
                 if (e.originator === 'remote') {
                     // Входящий звонок
@@ -1130,7 +1130,7 @@ window.SoftphoneWebRtc = (function () {
             ua.on('newRTCSession', (e) => {
                 console.log('[WebRTC] New RTC session:', e.originator);
                 session = e.session;
-                wireSessionEvents(session, e.originator);
+                wireSessionEvents(session, e.originator, e.request?.call_id);
             });
 
             console.log('[WebRTC] Starting JsSIP UA...');
@@ -1392,7 +1392,369 @@ window.SoftphoneWebRtc = (function () {
     }
 
     // Подключение обработчиков событий сессии
-    function wireSessionEvents(s, originator) {
+    const peerDiagnostics = new Map();
+    const pendingRtcStats = new WeakMap();
+    const microphoneSettingNames = [
+        'echoCancellation', 'noiseSuppression', 'autoGainControl',
+        'sampleRate', 'sampleSize', 'channelCount', 'latency'
+    ];
+    const audioRtpDirections = new Map([
+        ['inbound-rtp', 'inbound'], ['remote-outbound-rtp', 'inbound'],
+        ['outbound-rtp', 'outbound'], ['remote-inbound-rtp', 'outbound']
+    ]);
+
+    // On-demand call checks can share a read already in flight and still get fresh counters.
+    async function readRtcStats(pc) {
+        const pending = pendingRtcStats.get(pc);
+        if (pending) return pending;
+        const request = pc.getStats();
+        pendingRtcStats.set(pc, request);
+        try {
+            return await request;
+        } finally {
+            pendingRtcStats.delete(pc);
+        }
+    }
+
+    function readPeerStates(pc) {
+        return {
+            iceConnectionState: pc.iceConnectionState,
+            iceGatheringState: pc.iceGatheringState,
+            connectionState: pc.connectionState,
+            signalingState: pc.signalingState
+        };
+    }
+
+    function selectAudioStats(report) {
+        const entries = Array.from(report.values());
+        const rtp = entries.filter(stat => audioRtpDirections.has(stat.type));
+        const kind = stat => stat?.kind || stat?.mediaType;
+        const isAudioRtp = stat => {
+            const linked = report.get(stat.localId) || report.get(stat.remoteId);
+            const mediaKind = kind(stat) || kind(linked) || kind(report.get(stat.mediaSourceId));
+            const codec = report.get(stat.codecId || linked?.codecId);
+            return mediaKind ? mediaKind === 'audio' : codec?.mimeType?.startsWith('audio/');
+        };
+        const streams = rtp.filter(isAudioRtp);
+        const audioIds = new Set(streams.flatMap(stat => [stat.id, stat.localId, stat.remoteId]));
+        // Some engines omit kind and codecId on the remote report. Follow the local report's link.
+        const audioRtp = rtp.filter(stat => audioIds.has(stat.id) && kind(stat) !== 'video');
+        const sources = new Set(audioRtp.map(stat => stat.mediaSourceId));
+        const codecs = new Set(audioRtp.map(stat => stat.codecId));
+        const transportIds = new Set(audioRtp.map(stat => stat.transportId).filter(Boolean));
+        const transports = entries.filter(stat => stat.type === 'transport'
+            && (!transportIds.size || transportIds.has(stat.id)));
+        const selectedPairIds = new Set(transports.map(stat => stat.selectedCandidatePairId).filter(Boolean));
+        const pairs = entries.filter(stat => stat.type === 'candidate-pair'
+            && (!transportIds.size || !stat.transportId || transportIds.has(stat.transportId) || selectedPairIds.has(stat.id)));
+        const candidateIds = new Set(pairs.flatMap(stat => [stat.localCandidateId, stat.remoteCandidateId]));
+        const candidates = entries.filter(stat => (stat.type === 'local-candidate' || stat.type === 'remote-candidate')
+            && (!transportIds.size || !stat.transportId || transportIds.has(stat.transportId) || candidateIds.has(stat.id)));
+        const activePairs = pairs.filter(stat => selectedPairIds.has(stat.id)
+            || (stat.selected === true && !report.get(stat.transportId)?.selectedCandidatePairId));
+
+        return {
+            audioRtp, pairs, activePairs,
+            reports: [...audioRtp, ...transports, ...pairs, ...candidates, ...entries.filter(stat =>
+                (stat.type === 'media-source' && (kind(stat) === 'audio' || sources.has(stat.id)))
+                || (stat.type === 'codec' && (codecs.has(stat.id)
+                    || (stat.mimeType?.startsWith('audio/') && (!stat.transportId || !transportIds.size || transportIds.has(stat.transportId))))))]
+        };
+    }
+
+    // Only browser statistics are serialized here. Drop fields that can carry ICE credentials,
+    // server URLs or other secrets, including vendor extensions and nested values.
+    function copyRtcStats(reports) {
+        return JSON.parse(JSON.stringify(reports, (key, value) => {
+            if (/pass(?:word|wd)?$|credential|secret|token|ufrag|username|auth|(?:url|uri)s?$|^sdp$|(?:private|api|access).?key|icepwd/i.test(key))
+                return undefined;
+            if (typeof value === 'string'
+                && /(?:\b(?:turns?|stuns?):|\b(?:bearer|basic)\s+|\b(?:password|credential|token|secret)\s*[=:])/i.test(value))
+                return undefined;
+            return value;
+        }));
+    }
+
+    function publishCallQualityStats(pc, { audioRtp, pairs, activePairs }, report, sessionId) {
+        const inbound = audioRtp.filter(stat => stat.type === 'inbound-rtp').pop();
+        const remoteInbound = audioRtp.filter(stat => stat.type === 'remote-inbound-rtp').pop();
+        const pair = activePairs[0] || pairs.find(stat => stat.state === 'succeeded' && stat.nominated);
+        sendEvent({
+            type: 'stats',
+            data: {
+                ...readPeerStates(pc),
+                sessionId,
+                inbound: inbound && {
+                    packetsReceived: inbound.packetsReceived,
+                    packetsLost: inbound.packetsLost,
+                    jitter: inbound.jitter,
+                    codec: report.get(inbound.codecId)?.mimeType
+                },
+                remoteInbound: remoteInbound && {
+                    roundTripTime: remoteInbound.roundTripTime,
+                    fractionLost: remoteInbound.fractionLost,
+                    jitter: remoteInbound.jitter,
+                    packetsLost: remoteInbound.packetsLost
+                },
+                selectedPair: pair && { currentRoundTripTime: pair.currentRoundTripTime }
+            }
+        });
+    }
+
+    function readMicrophoneSettings(track) {
+        let actual;
+        try { actual = track.getSettings?.(); } catch { /* State remains available. */ }
+        return Object.fromEntries(microphoneSettingNames
+            .filter(name => typeof actual?.[name] === 'boolean' || Number.isFinite(actual?.[name])
+                || (name === 'echoCancellation' && ['all', 'remote-only'].includes(actual?.[name])))
+            .map(name => [name, actual[name]]));
+    }
+
+    function readMicrophoneState(track) {
+        return { trackId: track.id, enabled: track.enabled, muted: track.muted, readyState: track.readyState };
+    }
+
+    function wirePeerDiagnostics(session, sessionId, sipCallId) {
+        const startedAt = performance.now();
+        const attach = pc => {
+            if (!pc || !sipCallId || peerDiagnostics.has(pc) || pc.signalingState === 'closed') return;
+            const peerConnectionId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+            const listeners = new AbortController();
+            const createdTracks = new WeakSet();
+            const microphoneWatches = new Map();
+            const dtlsWatches = new Map();
+            let lastStates;
+            let lastMediaPath;
+            let qualityTicks = 0;
+            let statsFailed = false;
+            let collecting = false;
+            let stopped = false;
+            let timer;
+
+            const emit = (event, data = {}, stats = []) => {
+                try {
+                    postToHost(JSON.stringify({
+                        type: 'webrtc_diagnostic', slot: _slot,
+                        data: {
+                            timestampUtc: new Date().toISOString(),
+                            elapsedMs: Math.round(performance.now() - startedAt),
+                            sipCallId, peerConnectionId, slot: _slot, event, ...data, stats
+                        }
+                    }));
+                } catch { /* Diagnostics only. */ }
+            };
+            const listen = (target, event, handler) =>
+                target.addEventListener(event, handler, { signal: listeners.signal });
+
+            const microphoneCreated = track => {
+                try {
+                    if (stopped || createdTracks.has(track)) return;
+                    createdTracks.add(track);
+                    emit('microphone_created', { ...readMicrophoneState(track), settings: readMicrophoneSettings(track) });
+                } catch { /* Diagnostics only. */ }
+            };
+
+            const syncMicrophones = () => {
+                const senders = pc.getSenders();
+                for (const [sender, watch] of microphoneWatches) {
+                    if (senders.includes(sender) && sender.track?.kind === 'audio') continue;
+                    watch.read();
+                    watch.dispose();
+                    microphoneWatches.delete(sender);
+                }
+                for (const sender of senders) {
+                    const track = sender.track;
+                    if (track?.kind !== 'audio') continue;
+                    const previous = microphoneWatches.get(sender);
+                    if (previous?.track === track) {
+                        previous.read();
+                        continue;
+                    }
+                    previous?.read();
+                    previous?.dispose();
+                    const previousTrackId = previous?.track.id;
+                    microphoneCreated(track);
+                    const events = ['mute', 'unmute', 'ended'];
+                    let lastState = readMicrophoneState(track);
+                    let lastSettings = JSON.stringify(readMicrophoneSettings(track));
+                    const read = reason => {
+                        try {
+                            const state = readMicrophoneState(track);
+                            const settings = readMicrophoneSettings(track);
+                            const settingsKey = JSON.stringify(settings);
+                            const event = reason || (state.readyState === 'ended' && lastState.readyState !== 'ended' ? 'ended' : null);
+                            if (event) {
+                                emit('microphone_' + event, { ...state, settings, previousTrackId: event === 'replaced' ? previousTrackId : undefined });
+                            }
+                            if (!event && settingsKey !== lastSettings) {
+                                emit('microphone_settings_changed', { ...state, settings });
+                            }
+                            if (!event && (lastState.enabled !== state.enabled || lastState.muted !== state.muted
+                                || lastState.readyState !== state.readyState)) {
+                                emit('microphone_state_changed', { ...state, settings });
+                            }
+                            lastState = state;
+                            lastSettings = settingsKey;
+                        } catch { /* Observing a track must not affect media. */ }
+                    };
+                    const onTrackEvent = event => read(event.type);
+                    events.forEach(event => track.addEventListener(event, onTrackEvent));
+                    microphoneWatches.set(sender, {
+                        track, read,
+                        dispose: () => events.forEach(event => track.removeEventListener(event, onTrackEvent))
+                    });
+                    if (previous) read('replaced');
+                }
+            };
+
+            const syncDtls = () => {
+                const endpoints = [...pc.getSenders(), ...pc.getReceivers()];
+                const transports = new Set(endpoints.filter(endpoint => endpoint.track?.kind === 'audio')
+                    .map(endpoint => endpoint.transport).filter(Boolean));
+                for (const [transport, dispose] of dtlsWatches) {
+                    if (transports.has(transport)) continue;
+                    dispose();
+                    dtlsWatches.delete(transport);
+                }
+                for (const transport of transports) {
+                    if (dtlsWatches.has(transport)) continue;
+                    const dtlsTransportId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+                    const handler = () => emit('dtls_state_changed', { dtlsTransportId, dtlsState: transport.state });
+                    const ice = transport.iceTransport;
+                    const pairChanged = () => {
+                        try {
+                            const pair = ice.getSelectedCandidatePair();
+                            const describe = ({ address, port, protocol, type, foundation }) => ({ address, port, protocol, type, foundation });
+                            emit('ice_candidate_pair_changed', {
+                                dtlsTransportId,
+                                activePair: pair ? { local: describe(pair.local), remote: describe(pair.remote) } : null
+                            });
+                        } catch { /* The sampled transport reports provide the fallback. */ }
+                    };
+                    dtlsWatches.set(transport, () => {
+                        transport.removeEventListener('statechange', handler);
+                        ice?.removeEventListener('selectedcandidatepairchange', pairChanged);
+                    });
+                    transport.addEventListener('statechange', handler);
+                    ice?.addEventListener('selectedcandidatepairchange', pairChanged);
+                    handler();
+                }
+            };
+
+            const readStates = () => {
+                const states = readPeerStates(pc);
+                const key = JSON.stringify(states);
+                if (key !== lastStates) {
+                    lastStates = key;
+                    emit('peer_state_changed', states);
+                }
+            };
+
+            const stop = () => {
+                if (stopped) return;
+                stopped = true;
+                clearInterval(timer);
+                peerDiagnostics.delete(pc);
+                listeners.abort();
+                for (const watch of microphoneWatches.values()) {
+                    watch.read();
+                    watch.dispose();
+                }
+                microphoneWatches.clear();
+                for (const dispose of dtlsWatches.values()) dispose();
+                dtlsWatches.clear();
+                readStates();
+                emit('peer_diagnostics_stopped');
+            };
+            const refresh = () => {
+                try {
+                    if (stopped) return;
+                    if (pc.signalingState === 'closed') {
+                        stop();
+                        return;
+                    }
+                    readStates();
+                    syncMicrophones();
+                    syncDtls();
+                } catch { /* Diagnostics only. */ }
+            };
+
+            const collect = async (forceQuality = false) => {
+                refresh();
+                if (stopped || collecting) return;
+                collecting = true;
+                try {
+                    const report = await readRtcStats(pc);
+                    if (stopped) return;
+                    if (pc.signalingState === 'closed') {
+                        stop();
+                        return;
+                    }
+                    const audio = selectAudioStats(report);
+                    if (window._activeSession === session && (forceQuality || qualityTicks-- <= 0)) {
+                        qualityTicks = 2;
+                        publishCallQualityStats(pc, audio, report, sessionId);
+                    }
+                    const stats = copyRtcStats(audio.reports);
+                    const mediaPath = {
+                        audioStreams: stats.filter(stat => stat.type === 'inbound-rtp' || stat.type === 'outbound-rtp')
+                            .map(stat => ({ id: stat.id, direction: audioRtpDirections.get(stat.type), transportId: stat.transportId, codecId: stat.codecId }))
+                            .sort((a, b) => a.id.localeCompare(b.id)),
+                        codecs: stats.filter(stat => stat.type === 'codec' && audio.audioRtp.some(rtp => rtp.codecId === stat.id))
+                            .map(({ id, mimeType, payloadType, clockRate, channels, sdpFmtpLine }) =>
+                                ({ id, mimeType, payloadType, clockRate, channels, sdpFmtpLine }))
+                            .sort((a, b) => a.id.localeCompare(b.id)),
+                        transports: stats.filter(stat => stat.type === 'transport').map(stat => ({
+                            id: stat.id, dtlsState: stat.dtlsState, selectedCandidatePairId: stat.selectedCandidatePairId,
+                            dtlsCipher: stat.dtlsCipher, srtpCipher: stat.srtpCipher, iceRole: stat.iceRole
+                        })).sort((a, b) => a.id.localeCompare(b.id)),
+                        activeCandidatePairIds: audio.activePairs.map(stat => stat.id).sort()
+                    };
+                    const key = JSON.stringify(mediaPath);
+                    if (key !== lastMediaPath) {
+                        lastMediaPath = key;
+                        emit('media_path_changed', mediaPath);
+                    }
+                    emit('stats', readPeerStates(pc), stats);
+                    statsFailed = false;
+                } catch {
+                    if (!stopped && !statsFailed) emit('stats_collection_failed');
+                    statsFailed = true;
+                } finally {
+                    collecting = false;
+                }
+            };
+
+            peerDiagnostics.set(pc, { refresh, stop, collect, microphoneCreated });
+            for (const event of ['iceconnectionstatechange', 'icegatheringstatechange', 'connectionstatechange', 'signalingstatechange']) {
+                listen(pc, event, refresh);
+            }
+            timer = setInterval(collect, 1000);
+            void collect();
+        };
+        const tryAttach = pc => {
+            try { attach(pc); } catch { peerDiagnostics.get(pc)?.stop(); }
+        };
+        const stop = () => {
+            try { peerDiagnostics.get(session.connection)?.stop(); } catch { /* Diagnostics only. */ }
+        };
+        session.on('peerconnection', event => tryAttach(event.peerconnection));
+        session.on('connecting', () => peerDiagnostics.get(session.connection)?.refresh());
+        session.on('failed', stop);
+        session.on('ended', stop);
+        // JsSIP creates outgoing PeerConnections before firing newRTCSession.
+        tryAttach(session.connection);
+    }
+
+    function stopPeerDiagnostics() {
+        for (const diagnostics of peerDiagnostics.values()) {
+            try { diagnostics.stop(); } catch { /* Keep cleaning up other connections. */ }
+        }
+    }
+
+    window.addEventListener('pagehide', stopPeerDiagnostics);
+
+    function wireSessionEvents(s, originator, sipCallId) {
         // Предотвращаем двойную подписку
         if (s._eventsWired) {
             console.log('[WebRTC] ⚠️ Events already wired for session:', s.id);
@@ -1400,6 +1762,8 @@ window.SoftphoneWebRtc = (function () {
         }
         
         const sessionId = s.id || s.request?.call_id || `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+        // JsSIP exposes the initial SIP request on the newRTCSession event.
+        wirePeerDiagnostics(s, sessionId, sipCallId);
         // PBX Originate callback carries X-Callspire-Originate — remote answer != ICE to PBX.
         // Many PBX setups omit the header; fall back to global originate state set by C#.
         let originateId = s._softphoneOriginateId || null;
@@ -1605,7 +1969,7 @@ window.SoftphoneWebRtc = (function () {
             setTimeout(async () => {
                 if (!canRecover()) return;
                 try {
-                    const stats = await pc.getStats();
+                    const stats = await readRtcStats(pc);
                     if (!canRecover()) return;
 
                     const hasInboundAudio = Array.from(stats.values()).some(report =>
@@ -4164,17 +4528,6 @@ window.SoftphoneWebRtc = (function () {
             });
             console.log('[WebRTC] ✓ User media acquired for answer');
             
-            // Проверяем применённые настройки эхоподавления
-            const audioTrack = stream.getAudioTracks()[0];
-            if (audioTrack) {
-                const settings = audioTrack.getSettings();
-                console.log('[WebRTC] Applied audio settings for answer:', {
-                    echoCancellation: settings.echoCancellation,
-                    noiseSuppression: settings.noiseSuppression,
-                    autoGainControl: settings.autoGainControl
-                });
-            }
-
             sess.answer({
                 mediaStream: stream,
                 pcConfig: pcConfig,
@@ -4191,6 +4544,7 @@ window.SoftphoneWebRtc = (function () {
             // КРИТИЧНО: Добавляем обработчики для отслеживания отключения локального микрофона
             const localAudioTracks = stream.getAudioTracks();
             localAudioTracks.forEach(track => {
+                peerDiagnostics.get(sess.connection)?.microphoneCreated(track);
                 track.addEventListener('ended', () => {
                     console.error('[WebRTC] ❌❌❌ LOCAL AUDIO TRACK ENDED! Microphone disconnected! ❌❌❌');
                     sendEvent({
@@ -4710,6 +5064,7 @@ window.SoftphoneWebRtc = (function () {
                     console.warn('[WebRTC] cleanupSessions: Error terminating session:', e);
                 }
             });
+            stopPeerDiagnostics();
             
             // Очищаем глобальные переменные
             session = null;
@@ -4854,6 +5209,7 @@ window.SoftphoneWebRtc = (function () {
                 }
                 ua = null;
             }
+            stopPeerDiagnostics();
             
             sendEvent({ type: 'engine_reset' });
             console.log('[WebRTC] Engine reset completed');
@@ -5001,7 +5357,7 @@ window.SoftphoneWebRtc = (function () {
             
             // Проверка статистики RTP для подтверждения передачи данных
             try {
-                const report = await pc.getStats();
+                const report = await readRtcStats(pc);
                 let hasDataFlow = false;
                 let bytesReceived = 0;
                 let bytesSent = 0;
@@ -5052,73 +5408,12 @@ window.SoftphoneWebRtc = (function () {
         }
     }
     
-    // Получение статистики для диагностики
+    // Keep the host command on the same collector as the periodic samples.
     function getStats() {
-        try {
-            if (!window._activeSession || !window._activeSession.connection) {
-                return null;
-            }
-            
-            const pc = window._activeSession.connection;
-            const stats = {
-                iceConnectionState: pc.iceConnectionState,
-                connectionState: pc.connectionState,
-                signalingState: pc.signalingState
-            };
-            
-            // Live PBX-path sample: inbound audio, RTCP remote-inbound, selected ICE pair RTT.
-            pc.getStats().then((report) => {
-                let inbound = null;
-                let remoteInbound = null;
-                let selectedPair = null;
-                report.forEach((stat) => {
-                    const kind = stat.kind || stat.mediaType;
-                    if (stat.type === 'inbound-rtp' && kind === 'audio') {
-                        const codec = stat.codecId ? report.get(stat.codecId) : null;
-                        inbound = {
-                            packetsReceived: stat.packetsReceived || 0,
-                            packetsLost: stat.packetsLost || 0,
-                            jitter: stat.jitter || 0,
-                            codec: codec?.mimeType
-                        };
-                    } else if (stat.type === 'remote-inbound-rtp' && kind === 'audio') {
-                        remoteInbound = {
-                            roundTripTime: stat.roundTripTime,
-                            fractionLost: stat.fractionLost,
-                            jitter: stat.jitter,
-                            packetsLost: stat.packetsLost || 0
-                        };
-                    } else if (stat.type === 'candidate-pair' && stat.state === 'succeeded' && (stat.selected || stat.nominated)) {
-                        const better = !selectedPair
-                            || (stat.selected && !selectedPair.selected)
-                            || (!selectedPair.selected && stat.nominated && !selectedPair.nominated);
-                        if (better) {
-                            selectedPair = {
-                                selected: !!stat.selected,
-                                nominated: !!stat.nominated,
-                                currentRoundTripTime: stat.currentRoundTripTime
-                            };
-                        }
-                    }
-                });
-                sendEvent({
-                    type: 'stats',
-                    data: {
-                        ...stats,
-                        inbound: inbound,
-                        remoteInbound: remoteInbound,
-                        selectedPair: selectedPair
-                    }
-                });
-            }).catch((e) => {
-                console.error('[WebRTC] Error getting stats:', e);
-            });
-            
-            return stats;
-        } catch (error) {
-            console.error('[WebRTC] ERROR in getStats:', error);
-            return null;
-        }
+        const pc = window._activeSession?.connection;
+        if (!pc) return null;
+        void peerDiagnostics.get(pc)?.collect(true);
+        return readPeerStates(pc);
     }
     
     // Флаг для отслеживания разрешения на микрофон
@@ -5314,6 +5609,7 @@ window.SoftphoneWebRtc = (function () {
                         }
                         const previousTrack = sender.track;
                         newTrack.enabled = previousTrack.enabled;
+                        peerDiagnostics.get(pc)?.microphoneCreated(newTrack);
                         await sender.replaceTrack(newTrack);
                         if (window._activeSession !== session) {
                             throw new Error('The call ended while switching microphones');
@@ -5325,6 +5621,7 @@ window.SoftphoneWebRtc = (function () {
                             session.localStream = newStream;
                         }
                         previousTrack.stop();
+                        peerDiagnostics.get(pc)?.refresh();
                     } catch (error) {
                         newStream.getTracks().forEach(track => track.stop());
                         throw error;
@@ -5478,6 +5775,7 @@ window.SoftphoneWebRtc = (function () {
                     track.enabled = !mute;
                     console.log(`[WebRTC] setMute: Transceiver ${index} track ${track.id} enabled=${track.enabled} (mute=${mute})`);
                 });
+                peerDiagnostics.get(pc)?.refresh();
 
                 sendEvent({
                     type: 'mute_applied',
@@ -5496,6 +5794,7 @@ window.SoftphoneWebRtc = (function () {
                 track.enabled = !mute;
                 console.log(`[WebRTC] setMute: Sender ${index} track ${track.id} enabled=${track.enabled} (mute=${mute})`);
             });
+            peerDiagnostics.get(pc)?.refresh();
 
             console.log(`[WebRTC] setMute: ✓ Mute set to ${mute} for ${audioSenders.length} audio track(s)`);
             sendEvent({

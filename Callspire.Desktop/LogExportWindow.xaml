@@ -1,0 +1,45 @@
+<Window x:Class="Softphone.LogExportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+        xmlns:local="clr-namespace:Softphone"
+        Title="Logs exported" Width="470" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" AllowsTransparency="True"
+        Background="Transparent" FontFamily="Segoe UI" SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <local:RoundedWindowGrid Style="{StaticResource RoundedWindowGridStyle}">
+        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16">
+            <Grid>
+                <StackPanel Margin="24">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentSubtleBrush}">
+                            <ic:SymbolIcon Symbol="CheckmarkCircle" Width="22" Height="22"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                        </Border>
+                        <TextBlock Text="Logs exported" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </StackPanel>
+                    <Border Style="{StaticResource InsetPanelStyle}" CornerRadius="10" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock x:Name="FileNameText" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock x:Name="FolderText" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="ExportScopeText" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock x:Name="OpenErrorText" Visibility="Collapsed" Margin="0,8,0,0" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource AccentRedBrush}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                        <Button Content="Done" Style="{StaticResource CompactDialogActionStyle}"
+                                IsCancel="True" Margin="0,0,8,0" Click="CloseButton_Click"/>
+                        <Button Content="Open folder" Style="{StaticResource CompactDialogActionStyle}"
+                                Background="{DynamicResource AccentBlueBrush}" Foreground="White"
+                                IsDefault="True" Click="OpenFolder_Click"/>
+                    </StackPanel>
+                </StackPanel>
+                <Button Style="{StaticResource CompactDialogCloseButtonStyle}" Click="CloseButton_Click"/>
+            </Grid>
+        </Border>
+    </local:RoundedWindowGrid>
+</Window>
