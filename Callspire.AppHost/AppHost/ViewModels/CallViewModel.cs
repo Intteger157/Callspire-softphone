@@ -19,7 +19,7 @@ namespace Softphone.AppHost.ViewModels
     {
         private const int StandardConnectingTimeoutMs = 25000;
         private const int OriginateConnectingTimeoutMs = 90000;
-        private const int WebRtcMediaConnectWatchdogMs = 8000;
+        private const int WebRtcMediaConnectWatchdogMs = 12000;
         private const int CloseDelayMs = 800;
 
         private readonly DesktopAppController _controller;
@@ -38,12 +38,12 @@ namespace Softphone.AppHost.ViewModels
         private CancellationTokenSource? _mediaWatchdogCts;
 
         // Call facts
-        private DateTime _connectedAt;
         private DateTime? _ringbackStart;
         private DateTime? _ringbackEnd;
         private DateTime? _answerTime;
         private bool _wasAnswered;
-        private bool _isIncoming;
+        private readonly bool _isIncoming;
+        private readonly Lazy<Task<KommoCallContext>> _callContext;
         private CallEndedBy _endedBy = CallEndedBy.Unknown;
         private string? _webRtcSessionId;
         private string? _sipCallId;
@@ -52,6 +52,9 @@ namespace Softphone.AppHost.ViewModels
         private bool _completed;
         private bool _closing;
         private bool _webRtcAcceptedPending;
+        private bool _webRtcMediaReady;
+        private bool _originateRemoteAnswered;
+        private bool _originateRenegotiated;
         private bool _webRtcIceConnected;
         private bool _webRtcRemoteAudioStarted;
         private bool _webRtcTerminationHandled;
@@ -63,6 +66,7 @@ namespace Softphone.AppHost.ViewModels
         private string _timerText = "";
         private CallUiTone _statusTone = CallUiTone.Neutral;
         private bool _showIncomingButtons;
+        private bool _incomingActionPending;
         private bool _showHangupButton = true;
         private bool _showControls;
         private bool _isMuted;
@@ -86,6 +90,7 @@ namespace Softphone.AppHost.ViewModels
             _webRtc = request.WebRtc;
             _useWebRtc = request.Transport == CallTransport.WebRtc;
             _isIncoming = request.IsIncoming;
+            _callContext = new Lazy<Task<KommoCallContext>>(ResolveCallContextAsync);
             _isOriginate = request.IsOriginateCall;
             _webRtcSessionId = request.IncomingSessionId;
             _logPrefix = _useWebRtc ? "[WebRTC Call]" : "[SIP Call]";
@@ -129,7 +134,7 @@ namespace Softphone.AppHost.ViewModels
         public string ConnectionLabel => _request.Slot == ConnectionSlot.Main
             ? _controller.ViewModel.Main.DisplayName
             : _controller.ViewModel.Secondary.DisplayName;
-        public string WindowTitle => _isIncoming ? "Incoming call" : "Active call";
+        public string WindowTitle => ShowIncomingButtons ? "Incoming call" : "Active call";
 
         public string CallerDisplay { get => _callerDisplay; private set => Set(ref _callerDisplay, value); }
         public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
@@ -143,6 +148,7 @@ namespace Softphone.AppHost.ViewModels
         public bool IsStatusBad => _statusTone == CallUiTone.Bad;
 
         public bool ShowIncomingButtons { get => _showIncomingButtons; private set => Set(ref _showIncomingButtons, value); }
+        public bool IncomingActionPending { get => _incomingActionPending; private set => Set(ref _incomingActionPending, value); }
         public bool ShowHangupButton { get => _showHangupButton; private set => Set(ref _showHangupButton, value); }
         public bool ShowControls { get => _showControls; private set => Set(ref _showControls, value); }
         public bool IsMuted { get => _isMuted; private set { if (Set(ref _isMuted, value)) OnPropertyChanged(nameof(IsNotMuted)); } }
@@ -167,8 +173,8 @@ namespace Softphone.AppHost.ViewModels
         public async Task StartAsync()
         {
             if (_useWebRtc) HookWebRtc(); else HookSip();
-            if (!_isIncoming)
-                _ = ResolveCallerNameAsync();
+            if (_controller.Settings.EnableAmoCrmIntegration)
+                _ = GetCallContextAsync();
 
             if (_isIncoming)
             {
@@ -221,7 +227,11 @@ namespace Softphone.AppHost.ViewModels
             {
                 _webRtcSessionId = sessionId;
                 AddDetail($"Originate callback attached (SessionId: {sessionId})");
-                Ui(() => SetStatus("Calling...", CallUiTone.Good));
+                Ui(() =>
+                {
+                    if (!_closing && !_wasAnswered && !_webRtcAcceptedPending)
+                        SetStatus("Calling...", CallUiTone.Good);
+                });
             }).ConfigureAwait(false);
 
             if (result == null || !result.Success)
@@ -236,21 +246,23 @@ namespace Softphone.AppHost.ViewModels
 
         public async Task AnswerAsync()
         {
-            if (!_isIncoming || _wasAnswered) return;
+            if (_closing || !ShowIncomingButtons || IncomingActionPending) return;
+            IncomingActionPending = true;
+            SetStatus("Connecting...", CallUiTone.Good);
             PlatformRingtone.Stop();
             AddDetail("Answering");
             try
             {
                 if (_useWebRtc)
                 {
-                    if (_webRtc == null) return;
+                    if (_webRtc == null) throw new InvalidOperationException("WebRTC service is not available");
                     await _webRtc.AnswerAsync(_webRtcSessionId).ConfigureAwait(false);
                 }
                 else
                 {
-                    if (_sip == null) return;
+                    if (_sip == null) throw new InvalidOperationException("SIP service is not available");
                     bool ok = await _sip.AnswerIncomingCallAsync().ConfigureAwait(false);
-                    if (!ok) { FailAndClose("Answer failed", CallEndedBy.Unknown); return; }
+                    if (!ok) { RestoreIncomingActions(); return; }
                     // SIP: "Call connected"/"Call answered" status confirms; be optimistic for the UI.
                     Ui(() => MarkConnected());
                 }
@@ -258,13 +270,23 @@ namespace Softphone.AppHost.ViewModels
             catch (Exception ex)
             {
                 Log($"answer failed: {ex.Message}");
-                FailAndClose("Answer failed", CallEndedBy.Unknown);
+                RestoreIncomingActions();
             }
         }
 
+        private void RestoreIncomingActions() => Ui(() =>
+        {
+            if (_closing || !ShowIncomingButtons) return;
+            IncomingActionPending = false;
+            SetStatus("Answer failed", CallUiTone.Bad);
+            PlatformRingtone.Start();
+        });
+
         public async Task RejectAsync()
         {
-            if (!_isIncoming || _wasAnswered) { await HangupAsync().ConfigureAwait(false); return; }
+            if (_closing || !ShowIncomingButtons || IncomingActionPending) return;
+            IncomingActionPending = true;
+            SetStatus("Call rejected", CallUiTone.Neutral);
             _endedBy = CallEndedBy.LocalUser;
             PlatformRingtone.Stop();
             AddDetail("Rejected by user");
@@ -507,12 +529,13 @@ namespace Softphone.AppHost.ViewModels
 
                 if (status.Contains("100 Trying"))
                 {
-                    if (!_wasAnswered) SetStatus("Connecting...", CallUiTone.Good);
+                    if (!_isIncoming && !_wasAnswered) SetStatus("Connecting...", CallUiTone.Good);
                 }
                 else if (status.Contains("180 Ringing") || status.Contains("183 Session Progress"))
                 {
+                    if (_isIncoming || _wasAnswered) return;
                     _ringbackStart ??= DateTime.Now;
-                    if (!_wasAnswered) SetStatus("Ringing...", CallUiTone.Good);
+                    SetStatus("Ringing...", CallUiTone.Good);
                 }
                 else if (status.Contains("Call connected") || status.Contains("Call answered") || status.Contains("Call progress: 200 OK"))
                 {
@@ -616,9 +639,10 @@ namespace Softphone.AppHost.ViewModels
             switch (dto.Type)
             {
                 case "makeCall_started":
+                    if (_isIncoming || _wasAnswered || _webRtcAcceptedPending || _webRtcMediaReady) break;
                     CancelConnectingTimeout();
                     AddDetail($"Making call (WebRTC){(dto.SessionId != null ? $" (SessionId: {dto.SessionId})" : "")}");
-                    if (!_wasAnswered) SetStatus("Calling...", CallUiTone.Good);
+                    SetStatus("Calling...", CallUiTone.Good);
                     StartConnectingTimeout(30000);
                     break;
 
@@ -629,29 +653,36 @@ namespace Softphone.AppHost.ViewModels
                     break;
 
                 case "call_progress":
+                    if (_isIncoming || _wasAnswered || _webRtcAcceptedPending || _webRtcMediaReady) break;
                     AddDetail("Call in progress (WebRTC)");
-                    if (!_wasAnswered) SetStatus("Calling...", CallUiTone.Good);
-                    if (_isOriginate && !_wasAnswered)
+                    SetStatus("Calling...", CallUiTone.Good);
+                    if (_isOriginate)
                     {
-                        _ringbackStart ??= DateTime.Now;
-                        StartRingback();
+                        ShowWebRtcRingback();
                     }
                     break;
 
                 case "ringing":
+                    if (_isIncoming || _webRtcAcceptedPending || _webRtcMediaReady) break;
                     if (_wasAnswered) { StopRingback(); break; }
-                    _ringbackStart ??= DateTime.Now;
-                    StartRingback();
+                    ShowWebRtcRingback();
                     AddDetail("Remote party ringing (WebRTC)");
-                    SetStatus("Ringing...", CallUiTone.Good);
                     break;
 
                 case "call_accepted":
                 case "call_confirmed":
+                    if (_wasAnswered || _webRtcAcceptedPending || _webRtcMediaReady) break;
+                    if (_isIncoming)
+                    {
+                        PlatformRingtone.Stop();
+                        ShowIncomingButtons = false;
+                        ShowHangupButton = true;
+                        IncomingActionPending = false;
+                    }
                     CancelConnectingTimeout();
                     AddDetail($"Call {dto.Type.Replace("call_", "")} (WebRTC)");
                     _webRtcAcceptedPending = true;
-                    if (_webRtcRemoteAudioStarted || _webRtcIceConnected || _isIncoming)
+                    if (_webRtcRemoteAudioStarted || _webRtcIceConnected)
                     {
                         FinalizeWebRtcConnected();
                     }
@@ -665,7 +696,8 @@ namespace Softphone.AppHost.ViewModels
 
                 case "ice_connection_state_change":
                     {
-                        string? state = dto.Message ?? TryGetString(dto.Data, "state");
+                        string? state = dto.Data is { ValueKind: JsonValueKind.String } data
+                            ? data.GetString() : TryGetString(dto.Data, "state") ?? dto.Message;
                         if (state is "connected" or "completed")
                         {
                             _webRtcIceConnected = true;
@@ -679,24 +711,42 @@ namespace Softphone.AppHost.ViewModels
                         break;
                     }
 
+                case "sdp_renegotiated":
+                    if (_isOriginate && dto.Data is { ValueKind: JsonValueKind.Object } sdp &&
+                        sdp.TryGetProperty("stableCount", out var count) && count.ValueKind == JsonValueKind.Number &&
+                        count.TryGetInt32(out int stableCount) && stableCount >= 2)
+                        _originateRenegotiated = true;
+                    break;
+
                 case "remote_audio_started":
-                case "audio_connected":
-                case "audio_playing":
+                    // A callback without an originate ID may only signal the bridge through audio.
+                    if (_originateRenegotiated && dto.Data is { ValueKind: JsonValueKind.Object } audio &&
+                        ((audio.TryGetProperty("afterRenegotiation", out var reneg) && reneg.ValueKind == JsonValueKind.True) ||
+                         (audio.TryGetProperty("waitedMs", out var waited) && waited.ValueKind == JsonValueKind.Number &&
+                          waited.TryGetInt32(out int ms) && ms >= 1000)))
+                        _originateRemoteAnswered = true;
                     _webRtcRemoteAudioStarted = true;
                     if (_webRtcAcceptedPending && !_wasAnswered) FinalizeWebRtcConnected();
+                    else if (_webRtcMediaReady && _originateRemoteAnswered) MarkConnected();
                     break;
 
                 case "remote_party_answered":
                     AddDetail("Remote party answered");
-                    if (_webRtcAcceptedPending && !_wasAnswered) FinalizeWebRtcConnected();
+                    if (_isOriginate)
+                    {
+                        _originateRemoteAnswered = true;
+                        if (_webRtcMediaReady) MarkConnected();
+                    }
                     break;
 
                 case "call_hold":
+                    if (!_wasAnswered) break;
                     IsOnHold = true;
                     SetStatus("On hold", CallUiTone.Good);
                     break;
 
                 case "call_unhold":
+                    if (!_wasAnswered) break;
                     IsOnHold = false;
                     SetStatus("Connected", CallUiTone.Good);
                     break;
@@ -752,10 +802,14 @@ namespace Softphone.AppHost.ViewModels
 
         private void FinalizeWebRtcConnected()
         {
+            if (_closing || _webRtcMediaReady) return;
+            _webRtcMediaReady = true;
             _webRtcAcceptedPending = false;
             StopMediaWatchdog();
             StopRingback();
-            MarkConnected();
+            // Connecting to the PBX callback does not mean the destination has answered.
+            if (_isOriginate && !_originateRemoteAnswered) ShowWebRtcRingback();
+            else MarkConnected();
             if (_isOriginate) _controller.ClearOriginate();
 
             if (IsCallRecordingEnabled() && _webRtc != null)
@@ -802,24 +856,22 @@ namespace Softphone.AppHost.ViewModels
 
         private void MarkConnected()
         {
-            if (_wasAnswered) return;
+            if (_closing || _wasAnswered) return;
             CancelConnectingTimeout();
             StopRingback();
             PlatformRingtone.Stop();
             if (_ringbackStart.HasValue && !_ringbackEnd.HasValue) _ringbackEnd = DateTime.Now;
             _answerTime = DateTime.Now;
             _wasAnswered = true;
-            _connectedAt = DateTime.Now;
-            if (_isIncoming) { _isIncoming = false; OnPropertyChanged(nameof(IsIncoming)); }
+            IncomingActionPending = false;
 
             ShowIncomingButtons = false;
             ShowHangupButton = true;
             ShowControls = true;
             IsKeypadVisible = true;
             SetStatus("Connected", CallUiTone.Good);
-            TimerText = "00:00:00";
             ShowConnectedLinkQuality();
-            StartTickTimer();
+            StartTickTimer(_answerTime.Value);
             AddDetail("Connected");
 
             _controller.OnCallStatusChanged(PhoneNumber, CallStartTime, CallStatus.Connected);
@@ -842,7 +894,9 @@ namespace Softphone.AppHost.ViewModels
             PlatformRingtone.Stop();
             ShowLinkQuality = false;
             SetStatus(text, tone);
+            IncomingActionPending = false;
             ShowIncomingButtons = false;
+            ShowHangupButton = false;
             ShowControls = false;
             IsKeypadVisible = false;
 
@@ -917,18 +971,30 @@ namespace Softphone.AppHost.ViewModels
 
         private void OnLinkQualityChanged(CallLinkQuality quality) => Ui(() => ApplyLinkQuality(quality));
 
-        private async Task ResolveCallerNameAsync()
+        // The dialer may be recreated while changing tabs. Keep one lookup per session.
+        public Task<KommoCallContext> GetCallContextAsync() => _callContext.Value;
+
+        private async Task<KommoCallContext> ResolveCallContextAsync()
         {
+            var settings = _controller.Settings;
+            if (!settings.EnableAmoCrmIntegration) return default;
+            var leadId = _request.AmoCrmLeadId ?? _request.AmoCrmBrowserLeadId;
             try
             {
-                if (!_controller.Settings.EnableAmoCrmIntegration) return;
-                var lookup = await KommoContactDirectory.LookupAsync(PhoneNumber, _controller.LocalKommo, _controller.Gateway).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(lookup.Name) || _closing) return;
-                Ui(() => CallerDisplay = $"{lookup.Name} ({PhoneNumber})");
+                bool gatewayUpload = string.Equals(settings.AmoCrmRecordingUploadSource?.Trim(),
+                    "gateway", StringComparison.OrdinalIgnoreCase);
+                return await KommoContactDirectory.LookupCallContextAsync(
+                    PhoneNumber, gatewayUpload ? null : _controller.LocalKommo, _controller.Gateway, leadId,
+                    resolveAutomaticLead: !leadId.HasValue && !settings.EnableAmoCrmLeadSelection,
+                    contactFound: name => Ui(() =>
+                    {
+                        if (!_closing) CallerDisplay = $"{name} ({PhoneNumber})";
+                    })).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                Log($"contact name lookup failed: {ex.Message}");
+                Log($"call context lookup failed: {ex.Message}");
+                return new KommoCallContext(null, leadId, null);
             }
         }
 
@@ -960,14 +1026,23 @@ namespace Softphone.AppHost.ViewModels
 
         // ───────────────────────── timers & tones ─────────────────────────
 
-        private void StartTickTimer()
+        private void ShowWebRtcRingback()
+        {
+            _ringbackStart ??= DateTime.Now;
+            if (_tickTimer == null) StartTickTimer(_ringbackStart.Value);
+            SetStatus("Calling", CallUiTone.Good);
+            StartRingback();
+        }
+
+        private void StartTickTimer(DateTime start)
         {
             StopTickTimer();
-            _tickTimer = new Timer(_ =>
+            TimerText = "00:00:00";
+            _tickTimer = new Timer(_ => Ui(() =>
             {
-                var elapsed = DateTime.Now - _connectedAt;
-                Ui(() => TimerText = elapsed.ToString(@"hh\:mm\:ss"));
-            }, null, 1000, 1000);
+                if (!_closing && (_answerTime ?? _ringbackStart) == start)
+                    TimerText = (DateTime.Now - start).ToString(@"hh\:mm\:ss");
+            }), null, 1000, 1000);
         }
 
         private void StopTickTimer()
@@ -1005,8 +1080,12 @@ namespace Softphone.AppHost.ViewModels
             _ = Task.Delay(WebRtcMediaConnectWatchdogMs, cts.Token).ContinueWith(t =>
             {
                 if (t.IsCanceled || _wasAnswered || _closing) return;
-                Log("media watchdog: finalizing connected state without ICE confirmation");
-                Ui(FinalizeWebRtcConnected);
+                Ui(() =>
+                {
+                    if (_closing || !_webRtcAcceptedPending || cts.IsCancellationRequested) return;
+                    StopRingback();
+                    SetStatus("Media connection failed (ICE timeout)", CallUiTone.Bad);
+                });
             }, TaskScheduler.Default);
         }
 

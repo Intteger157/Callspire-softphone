@@ -32,6 +32,7 @@ namespace Softphone.Service.Contracts
         /// <summary>"neutral" | "good" | "bad"</summary>
         public string StatusTone { get; init; } = "neutral";
         public bool ShowIncomingButtons { get; init; }
+        public bool IncomingActionPending { get; init; }
         public bool ShowHangupButton { get; init; }
         public bool ShowControls { get; init; }
         public bool IsMuted { get; init; }
@@ -52,6 +53,7 @@ namespace Softphone.Service.Contracts
             CallerDisplay = vm.CallerDisplay, StatusText = vm.StatusText, TimerText = vm.TimerText,
             StatusTone = vm.StatusTone switch { CallUiTone.Good => "good", CallUiTone.Bad => "bad", _ => "neutral" },
             ShowIncomingButtons = vm.ShowIncomingButtons, ShowHangupButton = vm.ShowHangupButton, ShowControls = vm.ShowControls,
+            IncomingActionPending = vm.IncomingActionPending,
             IsMuted = vm.IsMuted, IsOnHold = vm.IsOnHold, IsKeypadVisible = vm.IsKeypadVisible,
             IsRecordingIndicatorVisible = vm.IsRecordingIndicatorVisible, WasAnswered = vm.WasAnswered,
             ShowLinkQuality = vm.ShowLinkQuality, LinkQualityLabel = vm.LinkQualityLabel,

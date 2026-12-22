@@ -663,6 +663,9 @@ namespace Softphone
         /// Находит контакт по номеру телефона
         /// </summary>
         public async Task<long?> FindContactByPhoneAsync(string phoneNumber)
+            => (await FindMatchingContactAsync(phoneNumber).ConfigureAwait(false))?.Id;
+
+        private async Task<(long Id, JObject Contact)?> FindMatchingContactAsync(string phoneNumber)
         {
             if (!IsInitialized)
             {
@@ -757,7 +760,7 @@ namespace Softphone
                     if (fullContact != null && HasMatchingPhone(fullContact, normalizedPhone))
                     {
                         AppLog.Log($"[AmoCrmService] Found contact ID: {contactId} for phone: {phoneNumber}");
-                        return contactId;
+                        return (contactId.Value, fullContact);
                     }
                 }
 
@@ -908,12 +911,12 @@ namespace Softphone
 
             try
             {
-                long? contactId = await FindContactByPhoneAsync(phoneNumber).ConfigureAwait(false);
-                if (!contactId.HasValue)
+                var match = await FindMatchingContactAsync(phoneNumber).ConfigureAwait(false);
+                if (!match.HasValue)
                     return (null, null);
 
-                var contact = await GetContactByIdAsync(contactId.Value).ConfigureAwait(false);
-                string? name = contact?["name"]?.Value<string>();
+                var (contactId, contact) = match.Value;
+                string? name = contact["name"]?.Value<string>();
                 if (!string.IsNullOrWhiteSpace(name))
                     AppLog.Log($"[AmoCrmService] Found contact name: {name} for phone: {phoneNumber}");
                 return (string.IsNullOrWhiteSpace(name) ? null : name, contactId);

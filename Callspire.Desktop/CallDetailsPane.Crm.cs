@@ -220,7 +220,7 @@ namespace Softphone
                     if (IsLoaded && IsVisible)
                         selectionWindow.Owner = _host;
 
-                    bool? selectionResult = selectionWindow.ShowDialog();
+                    bool? selectionResult = await selectionWindow.ShowWhenIdleAsync();
                     if (selectionResult == true && selectionWindow.SelectedLeadId.HasValue)
                     {
                         selectedLeadId = selectionWindow.SelectedLeadId.Value;

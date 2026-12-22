@@ -35,6 +35,8 @@ namespace Softphone
             CallAudioPopup.VerticalOffset = -8;
 
             InlineBar.Visibility = Visibility.Visible;
+            if (!OpenedAsOutgoingCall)
+                CallDirectionIcon.Symbol = FluentIcons.Common.Symbol.CallInbound;
             MoveToDock(CallSummary, DockLayout, 1);
             MoveToDock(ControlButtonsPanel, DockLayout, 3);
             MoveToDock(HangupButton, DockLayout, 4);
@@ -103,11 +105,12 @@ namespace Softphone
         private void DockLayout_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             bool compact = e.NewSize.Width < 860;
-            DockBadge.Visibility = CrmIcon.Visibility = HangupLabel.Visibility =
-                compact ? Visibility.Collapsed : Visibility.Visible;
+            var detailVisibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            DockBadge.Visibility = CrmIcon.Visibility = detailVisibility;
+            HangupLabel.Visibility = AnswerLabel.Visibility = RejectLabel.Visibility = detailVisibility;
             CallCrmPanel.Padding = compact ? new Thickness(10, 0, 6, 0) : new Thickness(22, 0, 14, 0);
             CallerNameTextBlock.FontSize = compact ? 18 : 21;
-            HangupButton.Width = compact ? 54 : 132;
+            HangupButton.Width = AnswerButton.Width = RejectButton.Width = compact ? 54 : 132;
             HangupButton.Margin = new Thickness(compact ? 8 : 18, 0, 0, 0);
             foreach (var button in ControlButtonsPanel.Children.OfType<Button>())
                 button.Margin = new Thickness(compact ? 3 : 6, 0, compact ? 3 : 6, 0);
@@ -116,9 +119,19 @@ namespace Softphone
         internal bool IsInlineConnected => _callTimer != null && !IsClosing();
         internal bool CanSendInlineTones => IsInlineConnected && !_isOnHold;
 
+        private void HideEndedCallActions()
+        {
+            _callTimer?.Stop();
+            CallAudioPopup.IsOpen = false;
+            IncomingCallButtonsPanel.Visibility = ControlButtonsPanel.Visibility =
+                HangupButton.Visibility = LinkQualityPanel.Visibility = Visibility.Collapsed;
+            _inlineHost?.DisableInlineTones(this);
+        }
+
         internal void UpdateInlineControls(bool toneMode)
         {
-            HoldButton.IsEnabled = KeypadToggleButton.IsEnabled = IsInlineConnected;
+            MuteButton.IsEnabled = SpeakerButton.IsEnabled = HoldButton.IsEnabled =
+                KeypadToggleButton.IsEnabled = IsInlineConnected;
             KeypadToggleButton.ToolTip = toneMode ? "Switch to number entry" : "Send tones";
             MuteButton.ToolTip = _isMuted ? "Unmute" : "Mute";
             HoldButton.ToolTip = _isOnHold ? "Resume" : "Hold";
@@ -186,21 +199,20 @@ namespace Softphone
                 bool gatewayUpload = string.Equals(settings.AmoCrmRecordingUploadSource?.Trim(),
                     "gateway", StringComparison.OrdinalIgnoreCase);
                 string pendingDeal = manualSelection ? "Choose a deal after the call" : "Deal determined after the call";
-                CallCrmPanel.Visibility = Visibility.Visible;
+                if (!_isIncomingCall)
+                    CallCrmPanel.Visibility = Visibility.Visible;
+                else
+                    CallCrmDeal.Visibility = Visibility.Collapsed;
                 CallCrmDeal.Text = browserLeadId.HasValue ? $"Deal #{browserLeadId.Value}" : pendingDeal;
 
-                var context = await host.LookupInlineCallCrmAsync(_phoneNumber, browserLeadId, !manualSelection, gatewayUpload);
-                if (_hasClosed || _isClosing)
+                var context = await host.LookupInlineCallCrmAsync(_phoneNumber, browserLeadId, !manualSelection,
+                    gatewayUpload, name => Dispatcher.InvokeAsync(() => ShowCrmContact(name)));
+                if (IsClosing())
                     return;
-
-                if (!string.IsNullOrWhiteSpace(context.ContactName))
-                {
-                    CallCrmContact.Text = context.ContactName;
-                    CallCrmContact.Visibility = Visibility.Visible;
-                }
 
                 if (context.LeadId is long leadId)
                 {
+                    CallCrmPanel.Visibility = CallCrmDeal.Visibility = Visibility.Visible;
                     if (!browserLeadId.HasValue)
                         _foundAmoCrmLeadId = leadId;
                     CallCrmDeal.Text = string.IsNullOrWhiteSpace(context.LeadName)
@@ -212,6 +224,15 @@ namespace Softphone
             {
                 MainWindow.Log($"[CallWindow] Error loading amoCRM call context: {ex.Message}");
             }
+        }
+
+        private void ShowCrmContact(string name)
+        {
+            if (IsClosing())
+                return;
+
+            CallCrmContact.Text = name;
+            CallCrmContact.Visibility = CallCrmPanel.Visibility = Visibility.Visible;
         }
     }
 }

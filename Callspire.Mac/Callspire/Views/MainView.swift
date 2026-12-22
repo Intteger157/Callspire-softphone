@@ -3,6 +3,9 @@ import AppKit
 
 struct MainView: View {
     @EnvironmentObject var state: AppState
+    @State private var gatewayLeadId = ""
+    @State private var leadQuery = ""
+    @State private var selectedLead: Int64?
 
     var body: some View {
         // Stable outer layout (inset + title-bar band) so switching tabs never reflows the window chrome.
@@ -16,18 +19,23 @@ struct MainView: View {
             Alert(title: Text(a.title), message: Text(a.text), dismissButton: .default(Text("OK")))
         }
         .sheet(item: updatePresentation) { u in UpdateAvailableSheet(info: u).environmentObject(state) }
-        .sheet(isPresented: Binding(get: { state.gatewayLeadPhone != nil }, set: { if !$0 { state.finishLead(LeadSelectionResult(proceed: false, cancelled: true, leadId: nil)) } })) {
-            GatewayLeadSheet(phone: state.gatewayLeadPhone ?? "").environmentObject(state)
+        .sheet(isPresented: leadPresentation(gateway: true)) {
+            GatewayLeadSheet(phone: state.gatewayLeadPhone ?? "", leadId: $gatewayLeadId).environmentObject(state)
         }
-        .sheet(isPresented: Binding(get: { state.kommoPicker != nil }, set: { if !$0 { state.finishKommo(nil) } })) {
+        .sheet(isPresented: leadPresentation(gateway: false)) {
             if let request = state.kommoPicker {
-                LeadSelectionView(request: request).environmentObject(state)
+                LeadSelectionView(request: request, query: $leadQuery, selected: $selectedLead).environmentObject(state)
             }
         }
         .sheet(isPresented: Binding(get: { state.callDetails != nil }, set: { if !$0 { state.callDetails = nil } })) {
             if let details = state.callDetails {
                 CallDetailsView(details: details).environmentObject(state)
             }
+        }
+        .onChange(of: state.gatewayLeadPhone) { _ in gatewayLeadId = "" }
+        .onChange(of: state.kommoPicker != nil) { _ in
+            leadQuery = ""
+            selectedLead = nil
         }
         .onChange(of: state.callDetails != nil) { open in
             if !open {
@@ -39,10 +47,28 @@ struct MainView: View {
         }
     }
 
-    // Keep an interrupted update pending until the call and any lead selection have finished.
+    // Let incoming calls interrupt a sheet without treating the interruption as Skip or Later.
+    private var canShowPrompt: Bool {
+        state.call == nil && !state.main.hasActiveCall && state.connectionPicker == nil && state.callDetails == nil
+    }
+
+    private func leadPresentation(gateway: Bool) -> Binding<Bool> {
+        Binding(
+            get: { canShowPrompt && (gateway ? state.gatewayLeadPhone != nil :
+                                     state.gatewayLeadPhone == nil && state.kommoPicker != nil) },
+            set: { visible in
+                guard !visible, canShowPrompt else { return }
+                if gateway {
+                    state.finishLead(LeadSelectionResult(proceed: false, cancelled: true, leadId: nil))
+                } else {
+                    state.finishKommo(nil)
+                }
+            }
+        )
+    }
+
     private var canShowUpdate: Bool {
-        state.call == nil && !state.main.hasActiveCall && state.connectionPicker == nil &&
-        state.gatewayLeadPhone == nil && state.kommoPicker == nil && state.callDetails == nil
+        canShowPrompt && state.gatewayLeadPhone == nil && state.kommoPicker == nil
     }
 
     private var updatePresentation: Binding<UpdateInfo?> {

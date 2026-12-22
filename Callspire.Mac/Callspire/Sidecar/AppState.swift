@@ -297,8 +297,10 @@ final class AppState: ObservableObject {
             }
         case "showCallWindow":
             if let c = try? data?.decode(CallWindowInfo.self) {
+                pendingOutboundCall = nil
                 finishConnection(ConnectionSelectionResult())
                 call = c
+                callDetails = nil
                 showDialer()
             }
         case "callStateChanged":
@@ -472,7 +474,8 @@ final class AppState: ObservableObject {
     func openHistoryDetails(_ item: HistoryItem) {
         Task {
             do {
-                callDetails = try await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: item.phoneNumber, callTime: item.callTime, callTimeTicks: item.callTimeTicks), as: CallDetails.self)
+                let details = try await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: item.phoneNumber, callTime: item.callTime, callTimeTicks: item.callTimeTicks), as: CallDetails.self)
+                if selectedNav == .history && call?.state.showIncomingButtons != true { callDetails = details }
             } catch {
                 showError("Call details", error)
             }
@@ -480,9 +483,11 @@ final class AppState: ObservableObject {
     }
 
     func reloadCallDetails(_ d: CallDetails) async {
-        if let fresh = try? await ipc.request("getCallDetails", params: HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime, callTimeTicks: d.callTimeTicks), as: CallDetails.self) {
-            callDetails = fresh
-        }
+        let key = HistoryKey(phoneNumber: d.phoneNumber, callTime: d.callTime, callTimeTicks: d.callTimeTicks)
+        let fresh = try? await ipc.request("getCallDetails", params: key, as: CallDetails.self)
+        guard let fresh, let selected = callDetails, selected.phoneNumber == d.phoneNumber,
+              selected.callTime == d.callTime, selected.callTimeTicks == d.callTimeTicks else { return }
+        callDetails = fresh
     }
 
     // MARK: - Statistics

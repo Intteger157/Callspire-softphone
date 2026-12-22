@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 
@@ -21,6 +22,27 @@ namespace Softphone
         private bool _wasAnswered;
         private string? _callLog;
         private DateTime? _callTime;
+        private bool _suspended;
+
+        internal void SuspendForCall()
+        {
+            _suspended = true;
+            Hide();
+        }
+
+        internal async Task<bool?> ShowWhenIdleAsync()
+        {
+            // Hide ends the modal dispatcher frame but keeps the selected lead and window alive.
+            do
+            {
+                if (Application.Current.MainWindow is MainWindow host)
+                    await host.WaitForCallEndAsync();
+                _suspended = false;
+                var result = ShowDialog();
+                if (!_suspended) return result;
+            } while (!Dispatcher.HasShutdownStarted);
+            return null;
+        }
 
         /// <summary>Kept for source compatibility; the shared type lives in <see cref="KommoLeadInfo"/>.</summary>
         public class LeadInfo : KommoLeadInfo { }
@@ -34,7 +56,7 @@ namespace Softphone
             KommoLeadSelectionUi.Handler = request =>
             {
                 var tcs = new System.Threading.Tasks.TaskCompletionSource<KommoLeadSelectionResult?>();
-                Application.Current.Dispatcher.InvokeAsync(() =>
+                Application.Current.Dispatcher.InvokeAsync(async () =>
                 {
                     try
                     {
@@ -44,7 +66,7 @@ namespace Softphone
                         {
                             Owner = Application.Current.MainWindow
                         };
-                        bool? result = window.ShowDialog();
+                        bool? result = await window.ShowWhenIdleAsync();
                         if (result == true && window.SelectedLeadId.HasValue)
                             tcs.TrySetResult(new KommoLeadSelectionResult
                             {

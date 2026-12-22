@@ -17,10 +17,16 @@ struct CallView: View {
     private var buttonSize: CGFloat { compact ? 42 : 48 }
 
     private var callerName: String? {
+        if let name = kommo?.contactName, !name.isEmpty { return name }
         let display = call.callerDisplay
         let suffix = " (\(info.phoneNumber))"
         let name = display.hasSuffix(suffix) ? String(display.dropLast(suffix.count)) : display
         return name.isEmpty || name == title ? nil : name
+    }
+
+    private var hasCrmDetails: Bool {
+        state.main.amoCrmConfigured &&
+            (!info.isIncoming || callerName != nil || kommo?.leadId != nil || info.kommoLeadId != nil)
     }
 
     var body: some View {
@@ -36,7 +42,7 @@ struct CallView: View {
             callDetails
                 .frame(minWidth: 188, maxWidth: compact ? 216 : 256, alignment: .leading)
 
-            if state.main.amoCrmConfigured {
+            if hasCrmDetails {
                 Divider().frame(height: 50)
                 crmDetails
             } else {
@@ -116,20 +122,23 @@ struct CallView: View {
                 Image(systemName: "briefcase").font(.body).foregroundStyle(violet)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Kommo").font(.caption).callspireFontWeight(.semibold)
-                if let name = kommo?.contactName ?? callerName {
-                    Text(name).font(.callout).callspireFontWeight(.medium).help(name)
+                Text("amoCRM").font(.caption).callspireFontWeight(.semibold)
+                if let name = callerName {
+                    Text(name).font(.system(size: 16, weight: .semibold)).help(name)
                 }
-                Text(deal).font(.caption).foregroundStyle(.secondary).help(deal)
+                if let deal {
+                    Text(deal).font(.caption).foregroundStyle(.secondary).help(deal)
+                }
             }
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var deal: String {
+    private var deal: String? {
         if let name = kommo?.leadName, !name.isEmpty { return name }
         if let id = kommo?.leadId ?? info.kommoLeadId { return "Deal #\(id)" }
+        if info.isIncoming && !call.wasAnswered { return nil }
         return state.settings.kommoLeadSelection ? "Choose a deal after the call" : "Deal determined after the call"
     }
 
@@ -141,7 +150,9 @@ struct CallView: View {
                 callButton("Answer", answering: true) { state.callVerb("answer") }
                     .keyboardShortcut(.defaultAction)
             }
-        } else {
+            .disabled(call.incomingActionPending == true)
+            .opacity(call.incomingActionPending == true ? 0.5 : 1)
+        } else if call.showHangupButton || call.showControls {
             HStack(spacing: compact ? 7 : 10) {
                 HStack(spacing: compact ? 7 : 10) {
                     control(call.isMuted ? "Unmute" : "Mute", symbol: call.isMuted ? "mic.slash.fill" : "mic.fill",

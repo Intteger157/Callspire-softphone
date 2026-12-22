@@ -151,6 +151,7 @@ struct CallState: Codable {
     var timerText: String = ""
     var statusTone: String = "neutral"
     var showIncomingButtons: Bool = false
+    var incomingActionPending: Bool?
     var showHangupButton: Bool = false
     var showControls: Bool = false
     var isMuted: Bool = false

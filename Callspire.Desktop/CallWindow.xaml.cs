@@ -126,15 +126,13 @@ namespace Softphone
         public CallWindow(SipService sipService, string phoneNumber, bool isIncomingCall = false, DateTime? callStartTime = null, long? amoCrmLeadId = null)
         {
             InitializeComponent();
-            if (isIncomingCall)
-                NativeWindowAppearanceManager.Attach(this);
             _sipService = sipService;
             _phoneNumber = phoneNumber;
             _isIncomingCall = isIncomingCall;
             _openedAsOutgoingCall = !isIncomingCall;
             _callStartTime = callStartTime ?? DateTime.Now; // Используем переданное время или текущее
             _originalCallStartTime = _callStartTime; // Сохраняем исходное время начала звонка
-            _incomingCallStartTime = isIncomingCall ? DateTime.Now : _callStartTime; // Для входящих - текущее время, для исходящих - переданное
+            _incomingCallStartTime = _callStartTime;
             _callWindowStartTime = DateTime.Now; // Время создания окна для фильтрации логов
             
             // Создаем контекст звонка с транспортом SIP и leadId из браузера
@@ -152,14 +150,7 @@ namespace Softphone
             
             if (_isIncomingCall)
             {
-                // Для входящего звонка показываем кнопки "Ответить" и "Отклонить"
-                CallStatusTextBlock.Text = $"Incoming call from {phoneNumber}";
-                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
-                CallTimerTextBlock.Text = "";
                 ShowIncomingCallButtons();
-
-                // Start ringtone for incoming SIP calls
-                RingtoneService.Instance.Start();
             }
             else
             {
@@ -186,29 +177,23 @@ namespace Softphone
             // Включаем обработку нажатий клавиш для DTMF
             Focusable = true;
             
-            // Для входящих звонков настраиваем окно для немедленного отображения
-            if (_isIncomingCall)
-            {
-                ShowActivated = true;
-                ShowInTaskbar = true;
-                Topmost = true; // Делаем окно поверх всех для входящих звонков
-            }
-            
             Focus();
         }
         
         private void ShowIncomingCallButtons()
         {
-            // Скрываем обычные кнопки управления
+            CallStatusTextBlock.Text = "Incoming call";
+            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "DockCallingBrush");
+            CallTimerTextBlock.Text = "";
             ControlButtonsPanel.Visibility = Visibility.Collapsed;
             HangupButton.Visibility = Visibility.Collapsed;
-            
-            // Показываем кнопки для входящего звонка
             IncomingCallButtonsPanel.Visibility = Visibility.Visible;
+            RingtoneService.Instance.Start();
         }
         
         private void ShowCallControls()
         {
+            CallCrmDeal.Visibility = Visibility.Visible;
             // Показываем обычные кнопки управления
             ControlButtonsPanel.Visibility = Visibility.Visible;
             HangupButton.Visibility = Visibility.Visible;
@@ -219,80 +204,78 @@ namespace Softphone
         
         private async void AnswerButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_useWebRtc)
-            {
-                // Stop ringtone before answering
-                RingtoneService.Instance.Stop();
-                AnswerButton.IsEnabled = false;
-                RejectButton.IsEnabled = false;
-                await WebRtcAnswerAsync();
+            if (IsClosing() || !_isIncomingCall || !AnswerButton.IsEnabled)
                 return;
-            }
-            
-            if (_sipService == null)
-            {
-                CustomMessageBox.Show($"Error: SipService is null in CallWindow. Service hash: N/A", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
-                return;
-            }
 
             try
             {
-                // Stop ringtone before answering
                 RingtoneService.Instance.Stop();
+                AnswerButton.IsEnabled = RejectButton.IsEnabled = false;
+                CallStatusTextBlock.Text = "Connecting...";
+                if (_useWebRtc)
+                {
+                    await WebRtcAnswerAsync();
+                    return;
+                }
+
+                if (_sipService == null)
+                    throw new InvalidOperationException("SIP service is unavailable.");
 
                 // Логируем хеш-код для диагностики
                 int serviceHash = _sipService.GetHashCode();
                 MainWindow.Log($"AnswerButton_Click: SipService hash: {serviceHash}");
                 
-                AnswerButton.IsEnabled = false;
-                RejectButton.IsEnabled = false;
-                
                 // Принимаем звонок
                 bool answered = await _sipService.AnswerIncomingCallAsync();
+                if (IsClosing())
+                    return;
                 
                 if (answered)
-                {
-                    // Переключаемся на обычный интерфейс звонка
-                    _isIncomingCall = false;
-                    _wasAnswered = true;
-                    _callStartTime = DateTime.Now; // Время начала разговора (не меняем _originalCallStartTime)
-                    
-                    // Показываем стандартные кнопки управления звонком
-                    ShowCallControls();
-                    
-                    // Запускаем таймер для отсчета времени разговора
-                    StartCallTimer();
-                    
-                    // Обновляем статус
-                    CallStatusTextBlock.Text = "Connected";
-                    CallTimerTextBlock.Text = "00:00:00";
-                    CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
-                    
-                    // Записываем время ответа
-                    CallWindowHelpers.UpdateAnswerTime(ref _answerTime, ref _wasAnswered);
-                    
-                    // Если гудки еще играли, записываем время окончания
-                    CallWindowHelpers.UpdateRingbackEndTime(_ringbackStartTime, ref _ringbackEndTime);
-                    
-                    // Уведомляем MainWindow об обновлении статуса входящего звонка
-                    OnIncomingCallStatusChanged?.Invoke(_phoneNumber, _incomingCallStartTime, CallStatus.Connected, null);
-                    
-                    // Отправляем детальную информацию
-                    SendCallDetails();
-                }
+                    FinalizeSipConnected();
                 else
-                {
-                    CustomMessageBox.Show("Failed to answer the call.", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
-                    AnswerButton.IsEnabled = true;
-                    RejectButton.IsEnabled = true;
-                }
+                    RestoreIncomingActions("Failed to answer the call.");
             }
             catch (Exception ex)
             {
-                CustomMessageBox.Show($"Error answering call: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
-                AnswerButton.IsEnabled = true;
-                RejectButton.IsEnabled = true;
+                RestoreIncomingActions($"Error answering call: {ex.Message}");
             }
+        }
+
+        private void FinalizeSipConnected()
+        {
+            // AnswerIncomingCallAsync and the SIP status events can confirm the same call.
+            if (IsClosing() || _callTimer != null) return;
+            CallWindowHelpers.UpdateAnswerTime(ref _answerTime, ref _wasAnswered);
+            CallWindowHelpers.UpdateRingbackEndTime(_ringbackStartTime, ref _ringbackEndTime);
+            _callStartTime = DateTime.Now;
+            ShowConnectedCall();
+            SendCallDetails();
+        }
+
+        private void ShowConnectedCall()
+        {
+            bool incoming = _isIncomingCall;
+            if (incoming)
+            {
+                RingtoneService.Instance.Stop();
+                _isIncomingCall = false;
+                ShowCallControls();
+            }
+            StartCallTimer();
+            CallStatusTextBlock.Text = "Connected";
+            CallTimerTextBlock.Text = "00:00:00";
+            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+            if (incoming)
+                OnIncomingCallStatusChanged?.Invoke(_phoneNumber, _incomingCallStartTime, CallStatus.Connected, null);
+        }
+
+        private void RestoreIncomingActions(string error)
+        {
+            if (IsClosing() || !_isIncomingCall)
+                return;
+            AnswerButton.IsEnabled = RejectButton.IsEnabled = true;
+            ShowIncomingCallButtons();
+            CustomMessageBox.Show(error, "Error", MessageBoxButton.OK, MessageBoxImage.Error, DialogOwner);
         }
         
         private void ReportOperatorHangup(string? sipCallId)
@@ -307,6 +290,9 @@ namespace Softphone
 
         private async void RejectButton_Click(object sender, RoutedEventArgs e)
         {
+            if (IsClosing() || !_isIncomingCall || !RejectButton.IsEnabled)
+                return;
+
             try
             {
                 // Stop ringtone on reject
@@ -378,9 +364,7 @@ namespace Softphone
             }
             catch (Exception ex)
             {
-                CustomMessageBox.Show($"Error rejecting call: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error, this);
-                AnswerButton.IsEnabled = true;
-                RejectButton.IsEnabled = true;
+                RestoreIncomingActions($"Error rejecting call: {ex.Message}");
             }
         }
         
@@ -563,6 +547,7 @@ namespace Softphone
 
             try
             {
+                HideEndedCallActions();
                 try { RingtoneService.Instance.Stop(); } catch { }
                 StopRingbackUiTimer();
                 RingbackToneService.Instance.Stop();
@@ -574,8 +559,6 @@ namespace Softphone
 
                 if (_endedBy == CallEndedBy.Unknown)
                     _endedBy = CallEndedBy.RemoteParty;
-
-                _callTimer?.Stop();
 
                 TimeSpan? duration = null;
                 if (_wasAnswered)
@@ -591,7 +574,7 @@ namespace Softphone
                 if (showFailureNotice)
                     SetCallStatusUi(_failureNoticeText!, "CallStatusRedBrush");
                 else
-                    SetCallStatusUi("Call ended", "CallStatusGreenBrush");
+                    SetCallStatusUi(_isIncomingCall ? "Missed call" : "Call ended", "CallStatusMutedBrush");
 
                 if (_wasAnswered)
                     OnIncomingCallStatusChanged?.Invoke(_phoneNumber, _incomingCallStartTime, CallStatus.Ended, duration);
@@ -646,11 +629,8 @@ namespace Softphone
             _callTimer.Interval = TimeSpan.FromSeconds(1);
             _callTimer.Tick += (s, e) =>
             {
-                if (!_isOnHold)
-                {
-                    var duration = DateTime.Now - _callStartTime;
-                    CallTimerTextBlock.Text = duration.ToString(@"hh\:mm\:ss");
-                }
+                var duration = DateTime.Now - _callStartTime;
+                CallTimerTextBlock.Text = duration.ToString(@"hh\:mm\:ss");
             };
             _callTimer.Start();
             ShowLinkQuality();
@@ -824,16 +804,8 @@ namespace Softphone
                 MainWindow.Log($"{logPrefix} Recording already started, skipping duplicate startRecording call");
             }
 
-            if (_isIncomingCall)
-            {
-                _isIncomingCall = false;
-                ShowCallControls();
-            }
-
-            StartCallTimer();
-            CallStatusTextBlock.Text = "Connected";
-            CallTimerTextBlock.Text = "00:00:00";
-            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+            if (_callTimer == null)
+                ShowConnectedCall();
 
             // Start AmoCRM lead search in parallel.
             StartAmoCrmLeadSearchAsync();
@@ -1024,6 +996,8 @@ namespace Softphone
 
         private void SetDialingStatus(string text)
         {
+            if (_isIncomingCall && !_webRtcAcceptedPending)
+                return;
             if (_inlineHost != null && (_callTimer != null || IsClosing() || _isFailureNotice))
                 return;
             CallStatusTextBlock.Text = text;
@@ -1124,41 +1098,7 @@ namespace Softphone
                 else if (status.Contains("Call connected") || status.Contains("Call answered") ||
                          status.Contains("Call progress: 200 OK"))
                 {
-                    // Записываем время окончания гудков и время ответа
-                    if (_ringbackStartTime.HasValue && !_ringbackEndTime.HasValue)
-                    {
-                        _ringbackEndTime = DateTime.Now;
-                    }
-                    CallWindowHelpers.UpdateAnswerTime(ref _answerTime, ref _wasAnswered);
-                    
-                    // Когда звонок подключен, начинаем отсчет времени разговора
-                    // НЕ меняем _originalCallStartTime - он используется для поиска звонка в истории
-                    // Always reset the UI call timer baseline to "now" at the moment we consider the call connected.
-                    // Otherwise, if the call stays in "connecting/ringing" for a long time, the timer jumps forward.
-                    _callStartTime = DateTime.Now;
-                    
-                    // Останавливаем таймер, если он был запущен ранее (на всякий случай)
-                    if (_callTimer != null)
-                    {
-                        _callTimer.Stop();
-                    }
-                    
-                    // Если это был входящий звонок, переключаем интерфейс на обычный режим
-                    if (_isIncomingCall)
-                    {
-                        _isIncomingCall = false;
-                        ShowCallControls();
-                    }
-                    
-                    // Запускаем таймер для отсчета времени разговора
-                    StartCallTimer();
-                    
-                    CallStatusTextBlock.Text = "Connected";
-                    CallTimerTextBlock.Text = "00:00:00";
-                    CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
-                    
-                    // Отправляем детальную информацию
-                    SendCallDetails();
+                    FinalizeSipConnected();
                 }
                 else if (status.Contains("Call ended by remote party"))
                 {
@@ -1215,34 +1155,6 @@ namespace Softphone
 
                     SetCallStatusUi("Call ended", "CallStatusGreenBrush");
                     ScheduleCloseCallWindow(800);
-                }
-                else if (status.Contains("Incoming call from"))
-                {
-                    // Извлекаем номер из статуса и показываем "Incoming call" с номером
-                    var match = System.Text.RegularExpressions.Regex.Match(status, @"from (\d+)");
-                    if (match.Success)
-                    {
-                        CallStatusTextBlock.Text = $"Incoming call from {match.Groups[1].Value}";
-                    }
-                    else
-                    {
-                        CallStatusTextBlock.Text = "Incoming call";
-                    }
-                    CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
-                }
-                else if (status.Contains("Incoming call") && !status.Contains("from"))
-                {
-                    // Если статус содержит "Incoming call" но без номера, показываем номер из CallerNameTextBlock
-                    var callerNumber = CallerNameTextBlock.Text;
-                    if (!string.IsNullOrEmpty(callerNumber) && callerNumber != "Unknown (555-0199)")
-                    {
-                        CallStatusTextBlock.Text = $"Incoming call from {callerNumber}";
-                    }
-                    else
-                    {
-                        CallStatusTextBlock.Text = "Incoming call";
-                    }
-                    CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
                 }
                 else if (status.Contains("Calling") || status.Contains("Call initiated"))
                 {
@@ -1507,7 +1419,7 @@ namespace Softphone
             HoldIconPlay.Visibility = _isOnHold ? Visibility.Visible : Visibility.Collapsed;
             if (_inlineHost == null)
                 HoldButton.SetResourceReference(Control.BackgroundProperty, _isOnHold ? "AccentBlueBrush" : "BackgroundMediumBrush");
-            CallStatusTextBlock.Text = _isOnHold ? "On Hold" : "Connected";
+            CallStatusTextBlock.Text = _isOnHold ? "On hold" : "Connected";
             CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty,
                 !_isOnHold ? "CallStatusGreenBrush" : _inlineHost == null ? "CallStatusMutedBrush" : "DockHoldBrush");
             _inlineHost?.RefreshInlineControls(this);
@@ -1569,33 +1481,16 @@ namespace Softphone
             }
             
             UpdateHoldButtonUI();
-            if (_isOnHold)
+            if (!_isOnHold && !_useWebRtc)
             {
-                // Останавливаем таймер
-                _callTimer?.Stop();
-
-                // SIP local hold: re-INVITE sends a=sendonly → PBX plays MOH to client.
-                // Operator hears nothing. No local audio needed.
-            }
-            else
-            {
-                // Возобновляем таймер
-                if (_callTimer != null && !_callTimer.IsEnabled)
+                try
                 {
-                    _callTimer.Start();
+                    HoldMusicService.Instance.Stop();
+                    MainWindow.Log("[CallWindow] Hold music stopped (SIP unhold)");
                 }
-
-                if (!_useWebRtc)
+                catch (Exception ex)
                 {
-                    try
-                    {
-                        HoldMusicService.Instance.Stop();
-                        MainWindow.Log("[CallWindow] Hold music stopped (SIP unhold)");
-                    }
-                    catch (Exception ex)
-                    {
-                        MainWindow.Log($"[CallWindow] Failed to stop hold music: {ex.Message}");
-                    }
+                    MainWindow.Log($"[CallWindow] Failed to stop hold music: {ex.Message}");
                 }
             }
         }
@@ -2550,8 +2445,6 @@ namespace Softphone
         public CallWindow(WebRtcConfig webRtcConfig, string phoneNumber, bool isIncomingCall = false, DateTime? callStartTime = null, string? webRtcSessionId = null, long? amoCrmLeadId = null, WebRtcService? webRtcService = null)
         {
             InitializeComponent();
-            if (isIncomingCall)
-                NativeWindowAppearanceManager.Attach(this);
             _webRtcConfig = webRtcConfig;
             _phoneNumber = phoneNumber;
             _isIncomingCall = isIncomingCall;
@@ -2560,7 +2453,7 @@ namespace Softphone
             _webRtcService = webRtcService ?? WebRtcService.Main;
             _callStartTime = callStartTime ?? DateTime.Now;
             _originalCallStartTime = _callStartTime;
-            _incomingCallStartTime = isIncomingCall ? DateTime.Now : _callStartTime;
+            _incomingCallStartTime = _callStartTime;
             _callWindowStartTime = DateTime.Now;
             
             // Создаем контекст звонка с транспортом WebRTC и leadId из браузера
@@ -2576,13 +2469,7 @@ namespace Softphone
             
             if (_isIncomingCall)
             {
-                CallStatusTextBlock.Text = $"Incoming call from {phoneNumber}";
-                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
                 ShowIncomingCallButtons();
-                CallTimerTextBlock.Text = "";
-
-                // Start ringtone for incoming WebRTC calls
-                RingtoneService.Instance.Start();
             }
             else
             {
@@ -2753,6 +2640,7 @@ namespace Softphone
                             break;
                             
                         case "call_progress":
+                            if (_isIncomingCall || _webRtcAcceptedPending || _wasAnswered) break;
                             var progressDetail = $"{timestamp} Call in progress (WebRTC)";
                             _technicalDetails.Add(progressDetail);
                             MainWindow.Log($"{logPrefix} Call in progress...");
@@ -2772,6 +2660,8 @@ namespace Softphone
                             break;
                             
                         case "ringing":
+                            if (_isIncomingCall || _webRtcAcceptedPending)
+                                break;
                             // Guard: ignore late "ringing" events after call is connected/answered.
                             if (_wasAnswered || (_callTimer != null && _callTimer.IsEnabled))
                             {
@@ -2803,6 +2693,7 @@ namespace Softphone
                             
                         case "call_accepted":
                         case "call_confirmed":
+                            if (_webRtcConnectedFinalized || _webRtcAcceptedPending) break;
                             // КРИТИЧНО: Если окно уже закрывается, не обрабатываем события
                             if (_isClosing)
                             {
@@ -2822,6 +2713,12 @@ namespace Softphone
                             // Do NOT stop ringback / mark connected until ICE is connected.
                             // Otherwise user hears: ringback -> silence -> remote audio, and IVR prompt start is lost.
                             _webRtcAcceptedPending = true;
+                            if (_isIncomingCall)
+                            {
+                                RingtoneService.Instance.Stop();
+                                IncomingCallButtonsPanel.Visibility = Visibility.Collapsed;
+                                ControlButtonsPanel.Visibility = HangupButton.Visibility = Visibility.Visible;
+                            }
                             // UX: signaling is confirmed, but media may still be establishing (ICE).
                             // Show a more accurate status than "Calling" while we keep ringback.
                             if (!_webRtcIceConnected && !_webRtcRemoteAudioStarted)
@@ -2854,19 +2751,6 @@ namespace Softphone
                             _technicalDetails.Add(acceptedDetail);
                             
                             MainWindow.Log($"{logPrefix} ✓ Call accepted/confirmed");
-                            if (_isIncomingCall)
-                            {
-                                _isIncomingCall = false;
-                                ShowCallControls();
-                            }
-                            StartCallTimer();
-                            CallStatusTextBlock.Text = "Connected";
-                            CallTimerTextBlock.Text = "00:00:00";
-                            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
-                            
-                            // ОПТИМИЗАЦИЯ: Запускаем поиск лида в AmoCRM параллельно с разговором
-                            // К моменту завершения звонка лид уже будет найден, останется только прикрепить запись
-                            StartAmoCrmLeadSearchAsync();
                             break;
                             
                         case "call_failed":
@@ -2877,6 +2761,7 @@ namespace Softphone
                             }
                             _webRtcCallTerminationUiHandled = true;
 
+                            HideEndedCallActions();
                             StopWebRtcMediaConnectWatchdog();
                             // Останавливаем ringback tone при неудаче звонка
                             RingbackToneService.Instance.Stop();
@@ -3362,6 +3247,7 @@ namespace Softphone
                             break;
                             
                         case "call_hold":
+                            if (!_wasAnswered || IsClosing()) break;
                             // КРИТИЧНО: Определяем, кто поставил звонок на удержание (локально или удаленно)
                             // Если originator = 'remote', значит удаленная сторона поставила нас на удержание
                             // Если originator = 'local', значит мы сами поставили удаленную сторону на удержание
@@ -3388,9 +3274,6 @@ namespace Softphone
                                 // Обновляем UI
                                 UpdateHoldButtonUI();
                                 
-                                // Останавливаем таймер
-                                _callTimer?.Stop();
-                                
                                 var holdDetail = $"{timestamp} Call put on hold ({(isRemoteHold ? "remote" : "local")})";
                                 if (!string.IsNullOrEmpty(dto.SessionId))
                                 {
@@ -3402,6 +3285,7 @@ namespace Softphone
                             break;
                             
                         case "call_unhold":
+                            if (!_wasAnswered || IsClosing()) break;
                             // КРИТИЧНО: Определяем, кто снял звонок с удержания (локально или удаленно)
                             // Если originator = 'remote', значит удаленная сторона сняла нас с удержания
                             // Если originator = 'local', значит мы сами сняли удаленную сторону с удержания
@@ -3437,12 +3321,6 @@ namespace Softphone
                                 
                                 // Обновляем UI
                                 UpdateHoldButtonUI();
-                                
-                                // Возобновляем таймер
-                                if (_callTimer != null && !_callTimer.IsEnabled)
-                                {
-                                    _callTimer.Start();
-                                }
                                 
                                 var unholdDetail = $"{timestamp} Call resumed ({(isRemoteUnhold ? "remote" : "local")})";
                                 if (!string.IsNullOrEmpty(dto.SessionId))
@@ -3921,7 +3799,6 @@ namespace Softphone
                                 if (direction == "incoming")
                                 {
                                     MainWindow.Log($"[WebRTC CallWindow] Incoming call from {_phoneNumber}");
-                                    CallStatusTextBlock.Text = $"Incoming call from {_phoneNumber}";
                                 }
                             }
                             break;

@@ -26,7 +26,10 @@ namespace Softphone
 
             var (result, error) = await WithClientAsync(
                 readyClient, gateway, client => FromClientAsync(client, phone)).ConfigureAwait(false);
-            return result ?? (null, null, error);
+            if (result is not { } contact) return (null, null, error);
+            if (contact.Name == null && contact.ContactId is long id)
+                return ($"Contact #{id}", id, null);
+            return contact;
         }
 
         public static async Task<KommoCallContext> LookupCallContextAsync(
@@ -35,13 +38,18 @@ namespace Softphone
             MikoPbxCdrService? gateway,
             long? browserLeadId,
             bool resolveAutomaticLead,
-            bool lookupContact = true)
+            bool lookupContact = true,
+            Action<string>? contactFound = null)
         {
             var (result, _) = await WithClientAsync(readyClient, gateway, async client =>
             {
                 var (contactName, contactId, _) = lookupContact || resolveAutomaticLead
                     ? await FromClientAsync(client, phone).ConfigureAwait(false)
                     : (null, null, null);
+                // Caller identification should not wait for a separate deal lookup.
+                if (!string.IsNullOrWhiteSpace(contactName))
+                    contactFound?.Invoke(contactName);
+
                 if (browserLeadId is long leadId)
                 {
                     var name = await client.GetCallLeadNameAsync(leadId).ConfigureAwait(false);
@@ -112,7 +120,7 @@ namespace Softphone
                 var (name, id) = await client.LookupContactByPhoneAsync(phone).ConfigureAwait(false);
                 if (id == null)
                     return (null, null, "Contact not found in AmoCRM");
-                return (string.IsNullOrWhiteSpace(name) ? $"Contact #{id}" : name, id, null);
+                return (string.IsNullOrWhiteSpace(name) ? null : name, id, null);
             }
             catch (Exception ex)
             {

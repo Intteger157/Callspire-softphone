@@ -1,5 +1,6 @@
 #if WINDOWS
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -11,6 +12,7 @@ namespace Softphone
     public partial class MainWindow
     {
         private CallWindow? _inlineCall;
+        private TaskCompletionSource? _callFinished;
         private bool _toneMode;
 
         private void ShowInlineCall(CallWindow call)
@@ -19,10 +21,18 @@ namespace Softphone
                 return;
 
             ShowView(DialerView);
-            CancelBrowserCallerIdPicker();
-            HideBrowserCallStatus();
+            if (call.OpenedAsOutgoingCall)
+            {
+                CancelBrowserCallerIdPicker();
+                HideBrowserCallStatus();
+            }
+            else
+            {
+                // A pending browser dial must not replace the incoming call when the line becomes ready.
+                CancelBrowserCall();
+            }
             OpenCallDock(call);
-            if (WindowForegroundHelper.IsElevatedForegroundActive)
+            if (!call.OpenedAsOutgoingCall || WindowForegroundHelper.IsElevatedForegroundActive)
                 WindowForegroundHelper.RequestUserAttention(this);
             call.FocusCall();
         }
@@ -31,6 +41,12 @@ namespace Softphone
         {
             _inlineCall = call;
             call.Closed += InlineCall_Closed;
+            // Modal pickers disable the main window, including the call controls.
+            foreach (var dialog in Application.Current.Windows.OfType<Window>().Where(w => w.IsVisible).ToArray())
+            {
+                if (dialog is ConnectionSelectionWindow) dialog.Close();
+                if (dialog is LeadSelectionWindow lead) lead.SuspendForCall();
+            }
             InlineCallHost.Content = call.AttachInline(this);
             InlineCallHost.Visibility = Visibility.Visible;
             SetToneMode(call.IsInlineConnected);
@@ -57,6 +73,23 @@ namespace Softphone
             InlineCallHost.Visibility = Visibility.Collapsed;
             InlineCallHost.Content = null;
             SetToneMode(false);
+            _callFinished?.TrySetResult();
+            _callFinished = null;
+        }
+
+        internal async Task WaitForCallEndAsync()
+        {
+            while (_inlineCall != null)
+            {
+                _callFinished ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                await _callFinished.Task;
+            }
+        }
+
+        internal void DisableInlineTones(CallWindow call)
+        {
+            if (ReferenceEquals(call, _inlineCall))
+                SetToneMode(false);
         }
 
         internal void EnableInlineTones(CallWindow call)
@@ -139,10 +172,12 @@ namespace Softphone
         }
 
         internal Task<KommoCallContext> LookupInlineCallCrmAsync(
-            string phone, long? browserLeadId, bool resolveAutomaticLead, bool gatewayUpload)
+            string phone, long? browserLeadId, bool resolveAutomaticLead, bool gatewayUpload,
+            Action<string> contactFound)
         {
             return KommoContactDirectory.LookupCallContextAsync(
-                phone, gatewayUpload ? null : _amoCrmService, _mikoPbxCdrService, browserLeadId, resolveAutomaticLead);
+                phone, gatewayUpload ? null : _amoCrmService, _mikoPbxCdrService, browserLeadId, resolveAutomaticLead,
+                contactFound: contactFound);
         }
     }
 }

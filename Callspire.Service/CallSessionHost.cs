@@ -142,19 +142,7 @@ namespace Softphone.Service
             _ipc.Register("getActiveCallKommoContext", async (p, _) =>
             {
                 var session = Resolve(p, throwIfMissing: true)!;
-                var settings = _controller.Settings;
-                if (!settings.EnableAmoCrmIntegration)
-                    return new KommoCallContext();
-
-                bool gatewayUpload = string.Equals(settings.AmoCrmRecordingUploadSource?.Trim(),
-                    "gateway", StringComparison.OrdinalIgnoreCase);
-                var leadId = session.Request.AmoCrmLeadId ?? session.Request.AmoCrmBrowserLeadId;
-                return await KommoContactDirectory.LookupCallContextAsync(
-                    session.ViewModel.PhoneNumber,
-                    gatewayUpload ? null : _controller.LocalKommo,
-                    _controller.Gateway,
-                    leadId,
-                    resolveAutomaticLead: !leadId.HasValue && !settings.EnableAmoCrmLeadSelection).ConfigureAwait(false);
+                return await session.ViewModel.GetCallContextAsync().ConfigureAwait(false);
             });
 
             // WPF "speaker" button: list / switch in-call audio devices.

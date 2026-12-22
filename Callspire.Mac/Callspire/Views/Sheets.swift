@@ -317,7 +317,7 @@ struct SelectableRow<Content: View>: View {
 struct GatewayLeadSheet: View {
     @EnvironmentObject var state: AppState
     let phone: String
-    @State private var leadId = ""
+    @Binding var leadId: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -353,8 +353,8 @@ struct GatewayLeadSheet: View {
 struct LeadSelectionView: View {
     @EnvironmentObject var state: AppState
     let request: KommoLeadPickerRequest
-    @State private var query = ""
-    @State private var selected: Int64?
+    @Binding var query: String
+    @Binding var selected: Int64?
 
     private var leads: [KommoLead] {
         request.leads.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.description.localizedCaseInsensitiveContains(query) || String($0.id).contains(query) }

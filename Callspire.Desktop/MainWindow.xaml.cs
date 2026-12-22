@@ -1707,10 +1707,9 @@ namespace Softphone
                     _callHistoryService.AddCall(incomingCallItem);
                     LoadCallHistory();
                     
-                    var callWindow = new CallWindow(config, dto.CallerNumber, isIncomingCall: true, webRtcSessionId: dto.SessionId, webRtcService: WebRtcService.GetSlot(dto.Slot ?? "main"))
-                    {
-                        Owner = this
-                    };
+                    var callWindow = new CallWindow(config, dto.CallerNumber, isIncomingCall: true,
+                        callStartTime: incomingCallStartTime, webRtcSessionId: dto.SessionId,
+                        webRtcService: WebRtcService.GetSlot(dto.Slot ?? "main"));
                     
                     // Подписываемся на события
                     callWindow.OnIncomingCallStatusChanged += (phoneNumber, callTime, status, duration) =>
@@ -1756,8 +1755,7 @@ namespace Softphone
                         ProcessCallInAmoCrm(phoneNumber, callTime, technicalDetails, recordingFilePath, sessionId, foundLeadId, browserLeadId);
                     };
                     
-                    callWindow.Show();
-                    callWindow.Activate();
+                    ShowInlineCall(callWindow);
                 }
             }
             catch (Exception ex)
@@ -3386,6 +3384,11 @@ namespace Softphone
 
                 // Используем переданный сервис или основной по умолчанию
                 SipService? serviceToUse = sipService ?? _sipService;
+                if (serviceToUse == null)
+                {
+                    Log("HandleIncomingCall: sipService is null, cannot handle incoming call");
+                    return;
+                }
                 
                 // PBX Originate callback on native SIP — attach to outbound window, do not open incoming UI.
                 if (TryHandleOriginateSipInboundInvite(callerNumber, serviceToUse))
@@ -3399,12 +3402,6 @@ namespace Softphone
                     return;
                 }
                 
-            if (serviceToUse == null)
-                {
-                    Log("HandleIncomingCall: sipService is null, cannot handle incoming call");
-                return;
-                }
-
             // Гейт: если есть активный WebRTC звонок, игнорируем SIP входящий
             // ВАЖНО: Для второго подключения не блокируем WebRTC, так как оно независимо
             if (serviceToUse == _sipService && CallHandlingHelpers.IsWebRtcCallActive())
@@ -3449,10 +3446,8 @@ namespace Softphone
             CallWindow callWindow;
             try
             {
-                callWindow = new CallWindow(serviceToUse, callerNumber, isIncomingCall: true)
-                {
-                    Owner = this
-                };
+                callWindow = new CallWindow(serviceToUse, callerNumber, isIncomingCall: true,
+                    callStartTime: incomingCallStartTime);
                 Log($"[MainWindow] HandleIncomingCall: CallWindow instance created successfully");
             }
             catch (Exception ex)
@@ -3489,37 +3484,8 @@ namespace Softphone
                         callWindow.GetAmoCrmBrowserLeadId());
                 };
                 
-                var showStartTime = DateTime.Now;
-                Log($"HandleIncomingCall: About to show CallWindow at {showStartTime:HH:mm:ss.fff}");
-                
-                // Настраиваем окно для немедленного отображения
-                CallHandlingHelpers.PrepareCallWindowForDisplay(callWindow, isIncomingCall: true);
-                
-                // Показываем окно
-            callWindow.Show();
-                
-                var showEndTime = DateTime.Now;
-                var showDuration = (showEndTime - showStartTime).TotalMilliseconds;
-                Log($"HandleIncomingCall: CallWindow.Show() completed in {showDuration}ms at {showEndTime:HH:mm:ss.fff}");
-                
-                // Принудительно активируем и поднимаем окно
-                callWindow.Activate();
-                callWindow.BringIntoView();
-                callWindow.Focus();
-                
-                // Проверяем видимость окна
-                Log($"HandleIncomingCall: Window Visibility={callWindow.Visibility}, IsVisible={callWindow.IsVisible}, IsActive={callWindow.IsActive}, Topmost={callWindow.Topmost}");
-                
-                // Возвращаем нормальное поведение Topmost через небольшую задержку
-                _ = System.Threading.Tasks.Task.Delay(500).ContinueWith(_ =>
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        callWindow.Topmost = false;
-                        Log($"HandleIncomingCall: Topmost reset to false");
-                    });
-                });
-            
+            ShowInlineCall(callWindow);
+
             // Добавляем запись в историю звонков (входящий SIP звонок)
             var incomingCallItem = new CallHistoryItem
             {
@@ -6767,11 +6733,11 @@ namespace Softphone
             bool cancelled = false;
             string? subdomain = _amoCrmService.KommoSubdomain;
 
-            await Dispatcher.InvokeAsync(() =>
+            await Dispatcher.InvokeAsync(async () =>
             {
                 var selectionWindow = new LeadSelectionWindow(leads, subdomain);
                 selectionWindow.Owner = this;
-                bool? selectionResult = selectionWindow.ShowDialog();
+                bool? selectionResult = await selectionWindow.ShowWhenIdleAsync();
                 if (selectionResult == true && selectionWindow.SelectedLeadId.HasValue)
                 {
                     selectedLeadId = selectionWindow.SelectedLeadId.Value;
@@ -6782,7 +6748,7 @@ namespace Softphone
                     cancelled = true;
                     Log("[MainWindow] Gateway Kommo lead selection: user cancelled");
                 }
-            }).Task.ConfigureAwait(false);
+            }).Task.Unwrap().ConfigureAwait(false);
 
             if (cancelled)
                 return new GatewayKommoLeadSelectionResult { Proceed = false, Cancelled = true };

@@ -236,7 +236,7 @@
                         </Grid.ColumnDefinitions>
                         <Border x:Name="DockBadge" Width="54" Height="54" CornerRadius="27"
                                 Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,16,0">
-                            <ic:SymbolIcon Symbol="CallOutbound" Width="25" Height="25"
+                            <ic:SymbolIcon x:Name="CallDirectionIcon" Symbol="CallOutbound" Width="25" Height="25"
                                            Foreground="{DynamicResource DockCallingBrush}"/>
                         </Border>
                         <Border x:Name="CallCrmPanel" Grid.Column="2" Visibility="Collapsed"
@@ -252,7 +252,7 @@
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="amoCRM" FontSize="14" FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <TextBlock x:Name="CallCrmContact" FontSize="14" FontWeight="SemiBold"
+                                    <TextBlock x:Name="CallCrmContact" FontSize="16" FontWeight="SemiBold"
                                                TextTrimming="CharacterEllipsis" Visibility="Collapsed"
                                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                                Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -262,6 +262,27 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
+                        <StackPanel x:Name="IncomingCallButtonsPanel" Grid.Column="3" Grid.ColumnSpan="2"
+                                    Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                            <Button x:Name="RejectButton" Style="{StaticResource DockButton}"
+                                    Click="RejectButton_Click" ToolTip="Decline" AutomationProperties.Name="Decline"
+                                    Background="{DynamicResource AccentRedBrush}" Width="132" Margin="0,0,14,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <ic:SymbolIcon Symbol="CallEnd" Width="23" Height="23" Foreground="White"/>
+                                    <TextBlock x:Name="RejectLabel" Text="Decline" Foreground="White"
+                                               FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AnswerButton" Style="{StaticResource DockButton}"
+                                    Click="AnswerButton_Click" ToolTip="Answer" AutomationProperties.Name="Answer"
+                                    Background="{DynamicResource AccentGreenBrush}" Width="132" Margin="0">
+                                <StackPanel Orientation="Horizontal">
+                                    <ic:SymbolIcon Symbol="Call" Width="23" Height="23" Foreground="White"/>
+                                    <TextBlock x:Name="AnswerLabel" Text="Answer" Foreground="White"
+                                               FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Grid>
                 </Border>
 
@@ -462,27 +483,6 @@
                     </StackPanel>
                 </Button>
 
-                <!-- Кнопки для входящего звонка -->
-                <StackPanel Grid.Row="4" Name="IncomingCallButtonsPanel"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Bottom"
-                            Margin="0,0,0,32"
-                            Visibility="Collapsed">
-                    <Button Name="AnswerButton"
-                            Style="{DynamicResource NumpadCallButtonStyle}"
-                            Click="AnswerButton_Click"
-                            Margin="0,0,28,0">
-                        <ic:SymbolIcon Symbol="Call" Width="32" Height="32" IconVariant="Regular" Foreground="White"/>
-                    </Button>
-                    
-                    <Button Name="RejectButton"
-                            Style="{DynamicResource EndCallButton}"
-                            Click="RejectButton_Click"
-                            Margin="28,0,0,0">
-                        <ic:SymbolIcon Symbol="CallEnd" Width="32" Height="32" IconVariant="Regular" Foreground="White"/>
-                    </Button>
-                </StackPanel>
                 
             </Grid>
             
