@@ -614,36 +614,25 @@ namespace Softphone
             }
         }
         
-        private void CallWindow_KeyDown(object sender, KeyEventArgs e)
+        private void CallWindow_KeyDown(object sender, KeyEventArgs e) => HandleToneKey(e);
+
+        internal void HandleToneKey(KeyEventArgs e)
         {
-            if (CallAudioPopup.IsOpen || _sipService == null || !_sipService.IsInCall)
+            if (CallAudioPopup.IsOpen || e.IsRepeat || e.Handled ||
+                (Keyboard.Modifiers & ~ModifierKeys.Shift) != 0)
                 return;
 
-            char? digit = null;
-            
-            // Обрабатываем цифры 0-9
-            if (e.Key >= Key.D0 && e.Key <= Key.D9)
+            char? digit = (e.Key, Keyboard.Modifiers) switch
             {
-                digit = (char)('0' + (e.Key - Key.D0));
-            }
-            // Обрабатываем цифры на цифровой клавиатуре
-            else if (e.Key >= Key.NumPad0 && e.Key <= Key.NumPad9)
-            {
-                digit = (char)('0' + (e.Key - Key.NumPad0));
-            }
-            // Обрабатываем * и #
-            else if (e.Key == Key.Multiply || e.Key == Key.OemQuestion)
-            {
-                digit = '*';
-            }
-            else if (e.Key == Key.Divide || e.Key == Key.OemTilde)
-            {
-                digit = '#';
-            }
-
+                (Key.D8, ModifierKeys.Shift) or (Key.Multiply, _) or (Key.OemQuestion, _) => '*',
+                (Key.D3, ModifierKeys.Shift) or (Key.Divide, _) or (Key.OemTilde, _) => '#',
+                (>= Key.D0 and <= Key.D9, ModifierKeys.None) => (char)('0' + (e.Key - Key.D0)),
+                (>= Key.NumPad0 and <= Key.NumPad9, ModifierKeys.None) => (char)('0' + (e.Key - Key.NumPad0)),
+                _ => null
+            };
             if (digit.HasValue)
             {
-                _sipService.SendDTMF(digit.Value);
+                SendTone(digit.Value);
                 e.Handled = true;
             }
         }
@@ -665,6 +654,7 @@ namespace Softphone
             };
             _callTimer.Start();
             ShowLinkQuality();
+            _inlineHost?.EnableInlineTones(this);
         }
 
         private void ShowLinkQuality()
@@ -710,6 +700,7 @@ namespace Softphone
                 : $"PBX · {quality.Label}";
             LinkQualityText.SetResourceReference(TextBlock.ForegroundProperty, brushResource);
             LinkQualityDetail.Text = quality.Detail;
+            LinkQualityPanel.ToolTip = $"{LinkQualityText.Text}\n{quality.Detail}";
             var bars = new[] { LinkQualityBar1, LinkQualityBar2, LinkQualityBar3, LinkQualityBar4 };
             for (int i = 0; i < bars.Length; i++)
                 bars[i].SetResourceReference(Border.BackgroundProperty, i < quality.Bars ? brushResource : "CallQualityEmptyBrush");
@@ -803,8 +794,7 @@ namespace Softphone
                     ShowCallControls();
                 }
 
-                CallStatusTextBlock.Text = "Calling...";
-                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                SetDialingStatus("Calling...");
                 StartAmoCrmLeadSearchAsync();
                 return;
             }
@@ -1032,6 +1022,15 @@ namespace Softphone
             MainWindow.Log($"{GetTransportLogPrefix()} Outbound CallerID received: {callerId}");
         }
 
+        private void SetDialingStatus(string text)
+        {
+            if (_inlineHost != null && (_callTimer != null || IsClosing() || _isFailureNotice))
+                return;
+            CallStatusTextBlock.Text = text;
+            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty,
+                _inlineHost == null ? "CallStatusGreenBrush" : "DockCallingBrush");
+        }
+
         private void UpdateCallStatus(string status)
         {
             Dispatcher.BeginInvoke(() =>
@@ -1086,8 +1085,7 @@ namespace Softphone
                     // Показываем статус только если таймер еще не запущен (звонок не принят)
                     if (_callTimer == null || !_callTimer.IsEnabled)
                     {
-                        CallStatusTextBlock.Text = "Connecting...";
-                        CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                        SetDialingStatus("Connecting...");
                         CallTimerTextBlock.Text = "";
                     }
                 }
@@ -1102,8 +1100,7 @@ namespace Softphone
                     // Показываем статус только если таймер еще не запущен (звонок не принят)
                     if (_callTimer == null || !_callTimer.IsEnabled)
                     {
-                        CallStatusTextBlock.Text = "Ringing...";
-                        CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                        SetDialingStatus("Ringing...");
                         CallTimerTextBlock.Text = "";
                     }
                 }
@@ -1120,8 +1117,7 @@ namespace Softphone
                     {
                         // 183 often means "ringing/early media". Even if we end up using local ringback fallback,
                         // "Ringing..." communicates the real user-facing state better than "Connecting...".
-                        CallStatusTextBlock.Text = "Ringing...";
-                        CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                        SetDialingStatus("Ringing...");
                         CallTimerTextBlock.Text = "";
                     }
                 }
@@ -1252,9 +1248,8 @@ namespace Softphone
                 {
                     // Показываем статус только если таймер еще не запущен (звонок не принят)
                     if (_callTimer == null || !_callTimer.IsEnabled)
-                {
-                    CallStatusTextBlock.Text = "Calling...";
-                        CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                    {
+                        SetDialingStatus("Calling...");
                     }
                 }
                 else if (!status.Contains("Call connected") && !status.Contains("Call answered") 
@@ -1498,20 +1493,24 @@ namespace Softphone
         
         private void UpdateMuteButtonUI()
         {
-            if (_isMuted)
-            {
-                // Show MicOff icon + red background
-                if (MuteIconOn != null) MuteIconOn.Visibility = Visibility.Collapsed;
-                if (MuteIconOff != null) MuteIconOff.Visibility = Visibility.Visible;
-                MuteButton.Background = (System.Windows.Media.Brush)FindResource("AccentRedBrush");
-            }
+            MuteIconOn.Visibility = _isMuted ? Visibility.Collapsed : Visibility.Visible;
+            MuteIconOff.Visibility = _isMuted ? Visibility.Visible : Visibility.Collapsed;
+            if (_inlineHost == null)
+                MuteButton.SetResourceReference(Control.BackgroundProperty, _isMuted ? "AccentRedBrush" : "BackgroundMediumBrush");
             else
-            {
-                // Show Mic icon + normal background
-                if (MuteIconOn != null) MuteIconOn.Visibility = Visibility.Visible;
-                if (MuteIconOff != null) MuteIconOff.Visibility = Visibility.Collapsed;
-                MuteButton.Background = (System.Windows.Media.Brush)FindResource("BackgroundMediumBrush");
-            }
+                _inlineHost.RefreshInlineControls(this);
+        }
+
+        private void UpdateHoldButtonUI()
+        {
+            HoldIconPause.Visibility = _isOnHold ? Visibility.Collapsed : Visibility.Visible;
+            HoldIconPlay.Visibility = _isOnHold ? Visibility.Visible : Visibility.Collapsed;
+            if (_inlineHost == null)
+                HoldButton.SetResourceReference(Control.BackgroundProperty, _isOnHold ? "AccentBlueBrush" : "BackgroundMediumBrush");
+            CallStatusTextBlock.Text = _isOnHold ? "On Hold" : "Connected";
+            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty,
+                !_isOnHold ? "CallStatusGreenBrush" : _inlineHost == null ? "CallStatusMutedBrush" : "DockHoldBrush");
+            _inlineHost?.RefreshInlineControls(this);
         }
 
         private async void HoldButton_Click(object sender, RoutedEventArgs e)
@@ -1536,6 +1535,8 @@ namespace Softphone
                     else
                     {
                         MainWindow.Log($"{logPrefix} HoldButton_Click: Cannot set hold - sessionId is null");
+                        _isOnHold = !_isOnHold;
+                        return;
                     }
                 }
                 catch (Exception ex)
@@ -1550,7 +1551,10 @@ namespace Softphone
             else
             {
                 if (_sipService == null)
+                {
+                    _isOnHold = !_isOnHold;
                     return;
+                }
 
                 try
                 {
@@ -1564,14 +1568,9 @@ namespace Softphone
                 }
             }
             
+            UpdateHoldButtonUI();
             if (_isOnHold)
             {
-                // Show "resume" (Play) icon
-                if (HoldIconPause != null) HoldIconPause.Visibility = Visibility.Collapsed;
-                if (HoldIconPlay != null) HoldIconPlay.Visibility = Visibility.Visible;
-                HoldButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
-                CallStatusTextBlock.Text = "On Hold";
-                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusMutedBrush");
                 // Останавливаем таймер
                 _callTimer?.Stop();
 
@@ -1580,12 +1579,6 @@ namespace Softphone
             }
             else
             {
-                // Show "hold" (Pause) icon
-                if (HoldIconPause != null) HoldIconPause.Visibility = Visibility.Visible;
-                if (HoldIconPlay != null) HoldIconPlay.Visibility = Visibility.Collapsed;
-                HoldButton.Background = (System.Windows.Media.Brush)FindResource("BackgroundMediumBrush");
-                CallStatusTextBlock.Text = "Connected";
-                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
                 // Возобновляем таймер
                 if (_callTimer != null && !_callTimer.IsEnabled)
                 {
@@ -1696,63 +1689,36 @@ namespace Softphone
         
         private void DtmfButton_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is System.Windows.Controls.Button button)
-            {
-                char digit = '\0';
-                
-                // Пробуем получить символ из Content
-                if (button.Content is string contentStr && contentStr.Length > 0)
-                {
-                    digit = contentStr[0];
-                }
-                else if (button.Content is char contentChar)
-                {
-                    digit = contentChar;
-                }
-                else
-                {
-                    // Пробуем преобразовать Content в строку
-                    string? contentAsString = button.Content?.ToString();
-                    if (!string.IsNullOrEmpty(contentAsString))
-                    {
-                        digit = contentAsString[0];
-                    }
-                }
-                
-                if (digit == '\0')
-                    return;
+            if (sender is Button { Content: string { Length: 1 } tone })
+                SendTone(tone[0]);
+        }
 
-                // Отправляем DTMF в зависимости от типа звонка
-                if (_useWebRtc)
-                {
-                    // WebRTC звонок
-                    if ((_webRtcService ?? WebRtcService.Main) != null && (_webRtcService ?? WebRtcService.Main).CurrentCallState == WebRtcCallState.Connected)
-                    {
-                        _ = (_webRtcService ?? WebRtcService.Main).SendDTMFAsync(digit);
-                        MainWindow.Log($"[Call][WebRTC] DTMF sent: {digit}");
-                    }
-                    else
-                    {
-                        MainWindow.Log($"[Call][WebRTC] Cannot send DTMF: no active WebRTC call");
-                    }
-                }
-                else
-                {
-                    // SIP звонок
-                    if (_sipService != null && _sipService.IsInCall)
-                    {
-                        _sipService.SendDTMF(digit);
-                    }
-                    else
-                    {
-                        MainWindow.Log($"[Call][SIP] Cannot send DTMF: no active SIP call");
-                    }
-                }
+        internal void SendTone(char digit)
+        {
+            if (IsClosing() || _isOnHold || (_inlineHost != null && !CanSendInlineTones) ||
+                !"0123456789*#".Contains(digit))
+                return;
+
+            if (_useWebRtc)
+            {
+                var service = _webRtcService ?? WebRtcService.Main;
+                if (service?.CurrentCallState == WebRtcCallState.Connected)
+                    _ = service.SendDTMFAsync(digit);
+            }
+            else if (_sipService?.IsInCall == true)
+            {
+                _sipService.SendDTMF(digit);
             }
         }
         
         private void KeypadToggleButton_Click(object sender, RoutedEventArgs e)
         {
+            if (_inlineHost != null)
+            {
+                _inlineHost.ToggleInlineTones(this);
+                return;
+            }
+
             if (!_isKeypadVisible)
             {
                 // Показать нумпад
@@ -2715,8 +2681,7 @@ namespace Softphone
                             }
                             _technicalDetails.Add(makeCallDetail);
                             MainWindow.Log($"{logPrefix} Making call...");
-                            CallStatusTextBlock.Text = "Calling...";
-                            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                            SetDialingStatus("Calling...");
 
                             // РАНЬШЕ: здесь запускали StartWebRtcRecording(), чтобы писать гудки с самого начала.
                             // Но на этом этапе еще нет активной WebRTC-сессии (session/PeerConnection),
@@ -2791,7 +2756,7 @@ namespace Softphone
                             var progressDetail = $"{timestamp} Call in progress (WebRTC)";
                             _technicalDetails.Add(progressDetail);
                             MainWindow.Log($"{logPrefix} Call in progress...");
-                            CallStatusTextBlock.Text = "Calling";
+                            SetDialingStatus("Calling");
                             // Originate callback (180 Ringing) may not emit a separate "ringing" JS event when originator=remote.
                             if (_isOriginateCall && !_wasAnswered && !(_callTimer?.IsEnabled ?? false))
                             {
@@ -2829,8 +2794,7 @@ namespace Softphone
                             _technicalDetails.Add(ringingDetail);
                             MainWindow.Log($"{logPrefix} Remote party ringing");
                             // UX: show Calling + timer while ringback is playing
-                            CallStatusTextBlock.Text = "Calling";
-                            CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                            SetDialingStatus("Calling");
                             if (!_wasAnswered)
                             {
                                 StartRingbackUiTimer();
@@ -2862,8 +2826,7 @@ namespace Softphone
                             // Show a more accurate status than "Calling" while we keep ringback.
                             if (!_webRtcIceConnected && !_webRtcRemoteAudioStarted)
                             {
-                                CallStatusTextBlock.Text = "Connecting media...";
-                                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                                SetDialingStatus("Connecting media...");
                             }
                             // If remote audio already started (detected by analyser), finalize immediately
                             // even if ICE event did not arrive yet.
@@ -3423,11 +3386,7 @@ namespace Softphone
                                 MainWindow.Log($"{logPrefix} Hold detected (originator: {holdOriginator ?? "unknown"}), PBX handles MOH");
                                 
                                 // Обновляем UI
-                                if (HoldIconPause != null) HoldIconPause.Visibility = Visibility.Collapsed;
-                                if (HoldIconPlay != null) HoldIconPlay.Visibility = Visibility.Visible;
-                                HoldButton.SetResourceReference(Control.BackgroundProperty, "AccentBlueBrush");
-                                CallStatusTextBlock.Text = "On Hold";
-                                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusMutedBrush");
+                                UpdateHoldButtonUI();
                                 
                                 // Останавливаем таймер
                                 _callTimer?.Stop();
@@ -3477,11 +3436,7 @@ namespace Softphone
                                 }
                                 
                                 // Обновляем UI
-                                if (HoldIconPause != null) HoldIconPause.Visibility = Visibility.Visible;
-                                if (HoldIconPlay != null) HoldIconPlay.Visibility = Visibility.Collapsed;
-                                HoldButton.Background = (System.Windows.Media.Brush)FindResource("BackgroundMediumBrush");
-                                CallStatusTextBlock.Text = "Connected";
-                                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                                UpdateHoldButtonUI();
                                 
                                 // Возобновляем таймер
                                 if (_callTimer != null && !_callTimer.IsEnabled)
@@ -3972,7 +3927,7 @@ namespace Softphone
                             break;
                         case "call_progress":
                             MainWindow.Log($"{GetTransportLogPrefix()} Call in progress...");
-                            CallStatusTextBlock.Text = "Calling...";
+                            SetDialingStatus("Calling...");
                             break;
                         case "call_accepted":
                         case "call_confirmed":
@@ -3985,8 +3940,7 @@ namespace Softphone
                                 _webRtcAcceptedPending = true;
                                 if (!_webRtcIceConnected)
                                 {
-                                    CallStatusTextBlock.Text = "Connecting media...";
-                                    CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "CallStatusGreenBrush");
+                                    SetDialingStatus("Connecting media...");
                                     MainWindow.Log($"{GetTransportLogPrefix()} call_accepted received but ICE not connected yet; keeping ringback until ICE connected");
                                     StartWebRtcMediaConnectWatchdog($"{DateTime.Now:HH:mm:ss.fff}", GetTransportLogPrefix());
                                     break;

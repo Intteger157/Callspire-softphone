@@ -24,82 +24,113 @@ namespace Softphone
             _inlineHost = host;
             ((Panel)CallContent.Parent).Children.Remove(CallContent);
             CallContent.Margin = new Thickness(0);
-            CallContent.MinHeight = 130;
             CallContent.Focusable = true;
-            CallContent.KeyDown += CallWindow_KeyDown;
             CallContent.IsVisibleChanged += (_, e) =>
             {
                 if (e.NewValue is false)
                     CallAudioPopup.IsOpen = false;
             };
-            SpeakerButton.ToolTip = "Audio devices";
-            CallContent.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(2, GridUnitType.Star),
-                MinWidth = 150,
-                MaxWidth = 210
-            });
-            CallContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+            CallAudioPopup.PlacementTarget = SpeakerButton;
+            CallAudioPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+            CallAudioPopup.VerticalOffset = -8;
 
-            Grid.SetColumn(CallSummary, 1);
-            Grid.SetRowSpan(CallSummary, 5);
-            CallSummary.Margin = new Thickness(18, 0, 0, 0);
+            InlineBar.Visibility = Visibility.Visible;
+            MoveToDock(CallSummary, DockLayout, 1);
+            MoveToDock(ControlButtonsPanel, DockLayout, 3);
+            MoveToDock(HangupButton, DockLayout, 4);
+            MoveToDock(CallTimerTextBlock, CallStatusRow, 2);
+            MoveToDock(LinkQualityPanel, CallStatusRow, 3);
+
             CallerNameTextBlock.FontSize = 21;
             CallerNameTextBlock.FontWeight = FontWeights.SemiBold;
             CallerNameTextBlock.Margin = new Thickness(0, 0, 0, 4);
-            CallerNameTextBlock.HorizontalAlignment = HorizontalAlignment.Left;
+            CallerNameTextBlock.HorizontalAlignment = HorizontalAlignment.Stretch;
             CallerNameTextBlock.TextAlignment = TextAlignment.Left;
-            CallStatusPanel.Margin = new Thickness(0, 0, 0, 12);
+            CallerNameTextBlock.TextWrapping = TextWrapping.NoWrap;
+            CallerNameTextBlock.TextTrimming = TextTrimming.CharacterEllipsis;
+            CallerNameTextBlock.ToolTip = _phoneNumber;
+            CallStatusPanel.Margin = new Thickness(0);
             CallStatusPanel.HorizontalAlignment = HorizontalAlignment.Left;
             CallStatusTextBlock.HorizontalAlignment = HorizontalAlignment.Left;
             CallStatusTextBlock.TextAlignment = TextAlignment.Left;
+            CallStatusTextBlock.FontSize = 14;
+            CallStatusTextBlock.MaxHeight = 42;
+            CallStatusTextBlock.TextTrimming = TextTrimming.CharacterEllipsis;
+            CallStatusTextBlock.SetBinding(ToolTipProperty, new Binding(nameof(TextBlock.Text)) { Source = CallStatusTextBlock });
+            if (!IsInlineConnected && !_isFailureNotice)
+                CallStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "DockCallingBrush");
             InlineCallStatusDot.SetBinding(Border.BackgroundProperty,
                 new Binding(nameof(TextBlock.Foreground)) { Source = CallStatusTextBlock });
             InlineCallStatusDot.Visibility = Visibility.Visible;
-            LinkQualityHeading.HorizontalAlignment = HorizontalAlignment.Left;
-            LinkQualityDetail.HorizontalAlignment = HorizontalAlignment.Left;
-            LinkQualityDetail.TextAlignment = TextAlignment.Left;
-            foreach (var element in CallStatusPanel.Children.OfType<FrameworkElement>())
-                element.HorizontalAlignment = HorizontalAlignment.Left;
+            CallTimerTextBlock.Margin = new Thickness(10, 0, 0, 0);
+            CallTimerTextBlock.FontSize = 14;
+            CallTimerTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            LinkQualityPanel.Margin = new Thickness(12, 0, 0, 0);
+            LinkQualityText.Visibility = LinkQualityDetail.Visibility = Visibility.Collapsed;
 
-            const double buttonSize = 46;
-            Grid.SetRow(KeypadGrid, 0);
-            KeypadGrid.HorizontalAlignment = HorizontalAlignment.Stretch;
-            KeypadGrid.Margin = new Thickness(0, 0, 0, 12);
-            KeypadGrid.Opacity = 1;
-            KeypadTranslate.Y = 0;
-            KeypadGrid.Visibility = Visibility.Visible;
-            foreach (var column in KeypadGrid.ColumnDefinitions)
-                column.Width = new GridLength(1, GridUnitType.Star);
-            foreach (var button in KeypadGrid.Children.OfType<Button>())
-            {
-                button.Width = buttonSize;
-                button.Height = buttonSize;
-                button.Margin = new Thickness(2);
-            }
-
-            Grid.SetRow(ControlButtonsPanel, 1);
-            ControlButtonsPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-            ControlButtonsPanel.Margin = new Thickness(0, 0, 0, 12);
-            KeypadToggleButton.Visibility = Visibility.Collapsed;
+            var style = (Style)InlineBar.FindResource("DockButton");
+            SpeakerButton.ToolTip = "Audio devices";
             foreach (var button in ControlButtonsPanel.Children.OfType<Button>())
             {
-                button.Width = buttonSize;
-                button.Height = buttonSize;
-                button.Margin = new Thickness(2, 0, 2, 0);
-                if (button.ToolTip is string label)
-                    AutomationProperties.SetName(button, label);
+                button.Style = style;
+                button.ClearValue(MarginProperty);
+                button.SetBinding(AutomationProperties.NameProperty,
+                    new Binding(nameof(ToolTip)) { Source = button });
             }
-
-            Grid.SetRow(HangupButton, 2);
-            HangupButton.Width = 56;
-            HangupButton.Height = 56;
-            HangupButton.Margin = new Thickness(0);
+            HangupButton.Style = style;
+            HangupButton.SetResourceReference(Control.BackgroundProperty, "AccentRedBrush");
+            HangupButton.Width = 132;
+            HangupButton.Margin = new Thickness(18, 0, 0, 0);
             HangupButton.ToolTip = "End call";
             AutomationProperties.SetName(HangupButton, "End call");
+            HangupIcon.Width = HangupIcon.Height = 23;
+            HangupLabel.Visibility = Visibility.Visible;
 
             _ = LoadInlineCallCrmAsync(host);
             return CallContent;
+        }
+
+        private static void MoveToDock(FrameworkElement element, Grid parent, int column)
+        {
+            ((Panel)element.Parent).Children.Remove(element);
+            Grid.SetRow(element, 0);
+            Grid.SetColumn(element, column);
+            element.VerticalAlignment = VerticalAlignment.Center;
+            element.Margin = new Thickness(0);
+            parent.Children.Add(element);
+        }
+
+        private void DockLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            bool compact = e.NewSize.Width < 860;
+            DockBadge.Visibility = CrmIcon.Visibility = HangupLabel.Visibility =
+                compact ? Visibility.Collapsed : Visibility.Visible;
+            CallCrmPanel.Padding = compact ? new Thickness(10, 0, 6, 0) : new Thickness(22, 0, 14, 0);
+            CallerNameTextBlock.FontSize = compact ? 18 : 21;
+            HangupButton.Width = compact ? 54 : 132;
+            HangupButton.Margin = new Thickness(compact ? 8 : 18, 0, 0, 0);
+            foreach (var button in ControlButtonsPanel.Children.OfType<Button>())
+                button.Margin = new Thickness(compact ? 3 : 6, 0, compact ? 3 : 6, 0);
+        }
+
+        internal bool IsInlineConnected => _callTimer != null && !IsClosing();
+        internal bool CanSendInlineTones => IsInlineConnected && !_isOnHold;
+
+        internal void UpdateInlineControls(bool toneMode)
+        {
+            HoldButton.IsEnabled = KeypadToggleButton.IsEnabled = IsInlineConnected;
+            KeypadToggleButton.ToolTip = toneMode ? "Switch to number entry" : "Send tones";
+            MuteButton.ToolTip = _isMuted ? "Unmute" : "Mute";
+            HoldButton.ToolTip = _isOnHold ? "Resume" : "Hold";
+            SetDockHighlight(MuteButton, _isMuted, "DockCallingBrush");
+            SetDockHighlight(HoldButton, _isOnHold, "DockHoldBrush");
+            SetDockHighlight(KeypadToggleButton, toneMode, "DockCallingBrush");
+        }
+
+        private static void SetDockHighlight(Button button, bool active, string color)
+        {
+            button.SetResourceReference(Control.BackgroundProperty, active ? color : "HoverBackgroundBrush");
+            button.SetResourceReference(Control.ForegroundProperty, active ? "BackgroundDarkBrush" : "TextPrimaryBrush");
         }
 
         internal void FocusCall(bool requestAttention = false)

@@ -20,6 +20,8 @@
     <SolidColorBrush x:Key="BackgroundMediumBrush" Color="{StaticResource BackgroundMedium}"/>
     <SolidColorBrush x:Key="BackgroundLightBrush" Color="{StaticResource BackgroundLight}"/>
     <SolidColorBrush x:Key="AccentBlueBrush" Color="{StaticResource AccentBlue}"/>
+    <SolidColorBrush x:Key="DockCallingBrush" Color="#CDA8FF"/>
+    <SolidColorBrush x:Key="DockHoldBrush" Color="#FFB45F"/>
     <SolidColorBrush x:Key="AccentTextBrush" Color="#A8AFF8"/>
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#4752C4"/>
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#3A45C1"/>

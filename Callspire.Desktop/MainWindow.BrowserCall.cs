@@ -274,7 +274,7 @@ namespace Softphone
 
         private void CloseUnusedBrowserCallCard()
         {
-            if (_inlineCall != null || _browserCallerIdChoice != null || BrowserCallStatus.Visibility == Visibility.Visible)
+            if (_browserCallerIdChoice != null || BrowserCallStatus.Visibility == Visibility.Visible)
                 return;
             InlineCallCard.Visibility = Visibility.Collapsed;
             SetInlineCallLayout(open: false);

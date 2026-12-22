@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -10,6 +11,7 @@ namespace Softphone
     public partial class MainWindow
     {
         private CallWindow? _inlineCall;
+        private bool _toneMode;
 
         private void ShowInlineCall(CallWindow call)
         {
@@ -17,17 +19,32 @@ namespace Softphone
                 return;
 
             ShowView(DialerView);
-            _inlineCall = call;
             CancelBrowserCallerIdPicker();
             HideBrowserCallStatus();
-            call.Closed += InlineCall_Closed;
-            InlineCallHost.Content = call.AttachInline(this);
-            InlineCallCard.Visibility = Visibility.Visible;
-            SetInlineCallLayout(open: true);
-
+            OpenCallDock(call);
             if (WindowForegroundHelper.IsElevatedForegroundActive)
                 WindowForegroundHelper.RequestUserAttention(this);
             call.FocusCall();
+        }
+
+        private void OpenCallDock(CallWindow call)
+        {
+            _inlineCall = call;
+            call.Closed += InlineCall_Closed;
+            InlineCallHost.Content = call.AttachInline(this);
+            InlineCallHost.Visibility = Visibility.Visible;
+            SetToneMode(call.IsInlineConnected);
+            if (SystemParameters.ClientAreaAnimation && DialerWorkspace.IsVisible)
+            {
+                DialerWorkspace.UpdateLayout();
+                var duration = TimeSpan.FromMilliseconds(250);
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                CallDockSlide.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(InlineCallHost.ActualHeight + InlineCallHost.Margin.Bottom, 0, duration)
+                    { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+                InlineCallHost.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(0, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            }
         }
 
         private void InlineCall_Closed(object? sender, EventArgs e)
@@ -37,9 +54,53 @@ namespace Softphone
 
             call.Closed -= InlineCall_Closed;
             _inlineCall = null;
+            InlineCallHost.Visibility = Visibility.Collapsed;
             InlineCallHost.Content = null;
-            InlineCallCard.Visibility = Visibility.Collapsed;
-            SetInlineCallLayout(open: false);
+            SetToneMode(false);
+        }
+
+        internal void EnableInlineTones(CallWindow call)
+        {
+            if (ReferenceEquals(call, _inlineCall))
+                SetToneMode(true);
+        }
+
+        internal void ToggleInlineTones(CallWindow call)
+        {
+            if (ReferenceEquals(call, _inlineCall) && call.IsInlineConnected)
+                SetToneMode(!_toneMode);
+        }
+
+        private void SetToneMode(bool enabled)
+        {
+            bool moveFocus = enabled && NumberEntry.IsKeyboardFocusWithin;
+            _toneMode = enabled;
+            NumberEntry.Visibility = CallerIdHost.Visibility = DialerCallButtons.Visibility =
+                enabled ? Visibility.Collapsed : Visibility.Visible;
+            ToneHeader.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            DialerCallButtons.IsEnabled = CallerIdHost.IsEnabled = _inlineCall == null;
+            if (_inlineCall == null)
+                DialerKeys.IsEnabled = true;
+            else
+                RefreshInlineControls(_inlineCall);
+            if (moveFocus)
+                _inlineCall?.CallContent.Focus();
+        }
+
+        internal void RefreshInlineControls(CallWindow call)
+        {
+            if (!ReferenceEquals(call, _inlineCall))
+                return;
+
+            DialerKeys.IsEnabled = !_toneMode || call.CanSendInlineTones;
+            ToneHint.Text = DialerKeys.IsEnabled ? "Send tones to the active call" : "Call on hold";
+            call.UpdateInlineControls(_toneMode);
+        }
+
+        private void DialerWorkspace_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_toneMode && _inlineCall != null)
+                _inlineCall.HandleToneKey(e);
         }
 
         private void SetInlineCallLayout(bool open)

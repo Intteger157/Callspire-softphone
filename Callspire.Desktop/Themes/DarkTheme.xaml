@@ -53,6 +53,8 @@
         <GradientStop Color="#00000000" Offset="0.97"/>
         <GradientStop Color="#26000000" Offset="1"/>
     </LinearGradientBrush>
+    <SolidColorBrush x:Key="DockCallingBrush" Color="#CDA8FF"/>
+    <SolidColorBrush x:Key="DockHoldBrush" Color="#FFB45F"/>
     <SolidColorBrush x:Key="CallStatusGreenBrush" Color="#23A55A"/>
     <SolidColorBrush x:Key="CallStatusBlueBrush" Color="#5865F2"/>
     <SolidColorBrush x:Key="CallStatusRedBrush" Color="#F23F42"/>

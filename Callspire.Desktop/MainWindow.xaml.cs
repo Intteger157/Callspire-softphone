@@ -2108,6 +2108,8 @@ namespace Softphone
         private void DialerButton_Click(object sender, RoutedEventArgs e)
         {
             ShowView(DialerView);
+            if (_toneMode)
+                _inlineCall?.CallContent.Focus();
         }
 
         private async void HistoryButton_Click(object sender, RoutedEventArgs e)
@@ -2752,6 +2754,13 @@ namespace Softphone
         {
             if (sender is Button button)
             {
+                if (_toneMode)
+                {
+                    if (button.Content is string { Length: 1 } tone)
+                        _inlineCall?.SendTone(tone[0]);
+                    return;
+                }
+
                 // Если текст - это placeholder, очищаем его
                 if (PhoneNumberTextBox.Text == "Enter the number")
                 {

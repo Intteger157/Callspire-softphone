@@ -371,16 +371,23 @@ namespace Softphone.AppHost.ViewModels
 
         public async Task SendDtmfAsync(char digit)
         {
+            if (_closing || !_wasAnswered || !ShowControls || IsOnHold || !"0123456789*#".Contains(digit))
+                return;
+
             try
             {
                 if (_useWebRtc) { if (_webRtc != null) await _webRtc.SendDTMFAsync(digit).ConfigureAwait(false); }
                 else _sip?.SendDTMF(digit);
-                AddDetail($"DTMF {digit}");
+                AddDetail("DTMF sent");
             }
             catch (Exception ex) { Log($"DTMF failed: {ex.Message}"); }
         }
 
-        public void ToggleKeypad() => IsKeypadVisible = !IsKeypadVisible;
+        public void ToggleKeypad()
+        {
+            if (!_closing && ShowControls)
+                IsKeypadVisible = !IsKeypadVisible;
+        }
 
         // ───────────────────────── audio devices (WPF "speaker" button) ─────────────────────────
 
@@ -808,6 +815,7 @@ namespace Softphone.AppHost.ViewModels
             ShowIncomingButtons = false;
             ShowHangupButton = true;
             ShowControls = true;
+            IsKeypadVisible = true;
             SetStatus("Connected", CallUiTone.Good);
             TimerText = "00:00:00";
             ShowConnectedLinkQuality();
@@ -836,6 +844,7 @@ namespace Softphone.AppHost.ViewModels
             SetStatus(text, tone);
             ShowIncomingButtons = false;
             ShowControls = false;
+            IsKeypadVisible = false;
 
             Complete();
 

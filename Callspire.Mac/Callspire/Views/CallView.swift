@@ -1,15 +1,20 @@
 import SwiftUI
 
-/// The right-hand call panel. Leaving the dialer does not end the session.
+/// Session controls stay in the dialer while the sidecar owns the call.
 struct CallView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.colorScheme) private var colorScheme
     let info: CallWindowInfo
+    let compact: Bool
     @State private var showAudioDevices = false
     @State private var kommo: ActiveCallKommoContext?
 
     private var call: CallState { info.state }
     private var title: String { info.phoneNumber.isEmpty ? call.callerDisplay : info.phoneNumber }
-    private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+    private var violet: Color {
+        colorScheme == .dark ? Color(red: 0.80, green: 0.66, blue: 1) : Color(red: 0.46, green: 0.22, blue: 0.73)
+    }
+    private var buttonSize: CGFloat { compact ? 42 : 48 }
 
     private var callerName: String? {
         let display = call.callerDisplay
@@ -19,53 +24,35 @@ struct CallView: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 22) {
-            if !call.showIncomingButtons {
-                VStack(spacing: 12) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 5), count: 3), spacing: 5) {
-                        ForEach(keys, id: \.self) { digit in
-                            Button { state.callVerb("sendDtmf", digit: digit) } label: {
-                                Text(digit)
-                                    .font(.system(size: 17, weight: .medium, design: .monospaced))
-                                    .frame(width: 38, height: 38)
-                                    .background(Color.primary.opacity(0.08), in: Circle())
-                                    .contentShape(Circle())
-                            }
-                            .buttonStyle(PressScaleStyle())
-                        }
-                    }
-                    .disabled(!call.showControls)
-                    .opacity(call.showControls ? 1 : 0.45)
+        HStack(spacing: compact ? 12 : 18) {
+            if !compact {
+                Image(systemName: info.isIncoming ? "phone.arrow.down.left" : "phone.arrow.up.right")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(violet)
+                    .frame(width: 52, height: 52)
+                    .background(violet.opacity(0.14), in: Circle())
+                    .accessibilityLabel(info.isIncoming ? "Incoming call" : "Outgoing call")
+            }
+            callDetails
+                .frame(minWidth: 188, maxWidth: compact ? 216 : 256, alignment: .leading)
 
-                    if call.showControls {
-                        controls
-                    }
-                    if call.showHangupButton {
-                        callButton("End call", symbol: "phone.down.fill", color: .red) { state.callVerb("hangup") }
-                            .keyboardShortcut(.escape, modifiers: [])
-                    }
-                }
-                .frame(width: 124)
+            if state.main.amoCrmConfigured {
+                Divider().frame(height: 50)
+                crmDetails
+            } else {
+                Spacer(minLength: 0)
             }
 
-            GeometryReader { geometry in
-                ScrollView {
-                    VStack(alignment: call.showIncomingButtons ? .center : .leading, spacing: 12) {
-                        callDetails
-                        if call.showIncomingButtons {
-                            HStack(spacing: 18) {
-                                callButton("Decline", symbol: "phone.down.fill", color: .red) { state.callVerb("reject") }
-                                callButton("Answer", symbol: "phone.fill", color: .green) { state.callVerb("answer") }
-                                    .keyboardShortcut(.defaultAction)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: geometry.size.height,
-                           alignment: call.showIncomingButtons ? .center : .leading)
-                }
-            }
+            actions.fixedSize()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, compact ? 14 : 22)
+        .padding(.vertical, 15)
+        .frame(maxWidth: .infinity, minHeight: 100)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(MacTheme.separator.opacity(0.6), lineWidth: 1)
+        }
         .task(id: state.main.amoCrmConfigured) {
             kommo = nil
             guard state.main.amoCrmConfigured else { return }
@@ -75,27 +62,30 @@ struct CallView: View {
     }
 
     private var callDetails: some View {
-        VStack(alignment: call.showIncomingButtons ? .center : .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .font(.system(size: compact ? 18 : 21, weight: .semibold, design: .rounded))
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.7)
+                .help(title)
                 .callspireTextSelectionEnabled()
-
             if !state.main.amoCrmConfigured, let callerName {
-                Text(callerName)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Text(callerName).font(.callout).lineLimit(1).help(callerName)
             }
-
-            HStack(spacing: 8) {
-                if !call.statusText.isEmpty {
-                    Text(call.statusText).font(.callout).callspireFontWeight(.medium).foregroundStyle(toneColor)
-                }
+            HStack(spacing: 7) {
+                Circle().fill(toneColor).frame(width: 7, height: 7)
+                Text(status)
+                    .font(.callout).callspireFontWeight(.medium)
+                    .foregroundStyle(toneColor)
+                    .lineLimit(2)
+                    .help(status)
                 if !call.timerText.isEmpty {
                     Text(call.timerText)
                         .font(.system(.callout, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                if call.showLinkQuality {
+                    qualityBars
                 }
             }
 
@@ -106,6 +96,7 @@ struct CallView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .help(info.connectionLabel)
                 }
                 if call.isRecordingIndicatorVisible {
                     Label("REC", systemImage: "record.circle.fill")
@@ -113,104 +104,133 @@ struct CallView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color.red, in: Capsule())
-                }
-            }
-            if call.showLinkQuality {
-                LinkQualityRow(
-                    level: call.linkQualityLevel,
-                    bars: call.linkQualityBars,
-                    label: call.linkQualityLabel,
-                    detail: call.linkQualityDetail
-                )
-            }
-            let contactName = kommo?.contactName ?? callerName
-            if state.main.amoCrmConfigured, contactName != nil || info.kommoLeadId != nil {
-                Divider().padding(.vertical, 3)
-                VStack(alignment: call.showIncomingButtons ? .center : .leading, spacing: 4) {
-                    Text("Kommo").font(.caption).foregroundStyle(.secondary)
-                    if let contactName {
-                        Text(contactName)
-                            .font(.callout).callspireFontWeight(.medium)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let deal = info.kommoLeadId {
-                        Text(kommo?.leadName ?? "Deal #\(deal)").font(.caption).foregroundStyle(.secondary)
-                    }
+                        .fixedSize()
                 }
             }
         }
-        .multilineTextAlignment(call.showIncomingButtons ? .center : .leading)
     }
 
-    private var controls: some View {
-        HStack(spacing: 5) {
-            control(call.isMuted ? "Unmute" : "Mute", symbol: call.isMuted ? "mic.slash.fill" : "mic.fill",
-                    active: call.isMuted) { state.callVerb("toggleMute") }
-            control(call.isOnHold ? "Resume" : "Hold", symbol: call.isOnHold ? "play.fill" : "pause.fill",
-                    active: call.isOnHold) { state.callVerb("toggleHold") }
-            control("Audio devices", symbol: "speaker.wave.2.fill") { showAudioDevices = true }
-                .popover(isPresented: $showAudioDevices, arrowEdge: .bottom) {
-                    CallAudioDevicesSheet().environmentObject(state)
+    private var crmDetails: some View {
+        HStack(alignment: .top, spacing: 9) {
+            if !compact {
+                Image(systemName: "briefcase").font(.body).foregroundStyle(violet)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Kommo").font(.caption).callspireFontWeight(.semibold)
+                if let name = kommo?.contactName ?? callerName {
+                    Text(name).font(.callout).callspireFontWeight(.medium).help(name)
                 }
+                Text(deal).font(.caption).foregroundStyle(.secondary).help(deal)
+            }
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var deal: String {
+        if let name = kommo?.leadName, !name.isEmpty { return name }
+        if let id = kommo?.leadId ?? info.kommoLeadId { return "Deal #\(id)" }
+        return state.settings.kommoLeadSelection ? "Choose a deal after the call" : "Deal determined after the call"
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if call.showIncomingButtons {
+            HStack(spacing: 12) {
+                callButton("Decline") { state.callVerb("reject") }
+                callButton("Answer", answering: true) { state.callVerb("answer") }
+                    .keyboardShortcut(.defaultAction)
+            }
+        } else {
+            HStack(spacing: compact ? 7 : 10) {
+                HStack(spacing: compact ? 7 : 10) {
+                    control(call.isMuted ? "Unmute" : "Mute", symbol: call.isMuted ? "mic.slash.fill" : "mic.fill",
+                            highlight: call.isMuted ? violet : nil) { state.callVerb("toggleMute") }
+                    control(call.isOnHold ? "Resume" : "Hold", symbol: call.isOnHold ? "play.fill" : "pause.fill",
+                            highlight: call.isOnHold ? .orange : nil) { state.callVerb("toggleHold") }
+                    control("Audio devices", symbol: "speaker.wave.2.fill") { showAudioDevices = true }
+                        .popover(isPresented: $showAudioDevices, arrowEdge: .bottom) {
+                            CallAudioDevicesSheet().environmentObject(state)
+                        }
+                    control(call.usesToneKeypad ? "Switch to number entry" : "Send tones",
+                            symbol: "circle.grid.3x3.fill", highlight: call.usesToneKeypad ? violet : nil) {
+                        state.callVerb("toggleKeypad")
+                    }
+                }
+                .disabled(!call.showControls)
+                .opacity(call.showControls ? 1 : 0.45)
+
+                if call.showHangupButton {
+                    callButton("End call") { state.callVerb("hangup") }
+                        .keyboardShortcut(.escape, modifiers: [])
+                        .padding(.leading, compact ? 4 : 12)
+                }
+            }
         }
     }
 
-    private func control(_ title: String, symbol: String, active: Bool = false, action: @escaping () -> Void) -> some View {
-        RoundIconButton(symbol: symbol, size: 38, active: active, help: title, action: action)
-            .accessibilityLabel(title)
+    private func control(_ title: String, symbol: String, highlight: Color? = nil,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(highlight == nil ? Color.primary : MacTheme.panelFill)
+                .frame(width: buttonSize, height: buttonSize)
+                .background(highlight ?? Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel(title)
+        .help(title)
     }
 
-    private func callButton(_ title: String, symbol: String, color: Color, action: @escaping () -> Void) -> some View {
-        RoundIconButton(symbol: symbol, size: 48, fill: color, foreground: .white, help: title, action: action)
-            .accessibilityLabel(title)
+    private func callButton(_ title: String, answering: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: answering ? "phone.fill" : "phone.down.fill")
+                    .font(.system(size: 18, weight: .medium))
+                if !compact { Text(title).font(.body).callspireFontWeight(.semibold) }
+            }
+            .foregroundStyle(.white)
+            .frame(width: compact ? 52 : 116, height: buttonSize)
+            .background(answering ? Color.green : Color.red, in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel(title)
+        .help(title)
     }
+
+    private var status: String { call.isOnHold && call.showControls ? "On hold" : call.statusText }
 
     private var toneColor: Color {
-        switch call.statusTone.lowercased() {
-        case "good", "success": return .green
-        case "bad", "error": return .red
-        case "warning": return .orange
-        default: return .secondary
-        }
-    }
-}
-
-
-private struct LinkQualityRow: View {
-    let level: String
-    let bars: Int
-    let label: String
-    let detail: String
-
-    private var color: Color {
-        switch level {
-        case "excellent", "good": return Color(red: 0.14, green: 0.65, blue: 0.35)
-        case "fair": return Color(red: 0.90, green: 0.64, blue: 0.24)
-        case "poor": return Color(red: 0.91, green: 0.36, blue: 0.30)
-        default: return .secondary
-        }
+        if call.statusTone == "bad" { return .red }
+        if call.isOnHold && call.showControls { return .orange }
+        if call.wasAnswered && call.showControls { return .green }
+        return call.statusTone == "good" ? violet : .secondary
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                HStack(alignment: .bottom, spacing: 2) {
-                    ForEach(0..<4, id: \.self) { index in
-                        RoundedRectangle(cornerRadius: 1, style: .continuous)
-                            .fill(index < bars ? color : Color.secondary.opacity(0.28))
-                            .frame(width: 4, height: CGFloat(7 + index * 3))
-                    }
-                }
-                Text(label.isEmpty ? "PBX · Measuring…" : label)
-                    .font(.caption).callspireFontWeight(.semibold)
-                    .foregroundStyle(color)
+    private var qualityBars: some View {
+        let label = call.linkQualityLabel.isEmpty ? "PBX · Measuring…" : call.linkQualityLabel
+        let description = [label, call.linkQualityDetail].filter { !$0.isEmpty }.joined(separator: "\n")
+        return HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<4, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    .fill(index < call.linkQualityBars ? qualityColor : Color.secondary.opacity(0.28))
+                    .frame(width: 4, height: CGFloat(7 + index * 3))
             }
-            if !detail.isEmpty {
-                Text(detail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+        }
+        .help(description)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(description)
+    }
+
+    private var qualityColor: Color {
+        switch call.linkQualityLevel {
+        case "excellent", "good": return .green
+        case "fair": return .orange
+        case "poor": return .red
+        default: return .secondary
         }
     }
 }

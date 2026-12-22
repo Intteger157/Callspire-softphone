@@ -270,14 +270,18 @@
 
                     <!-- Content Area -->
                     <Grid Grid.Column="1" Background="{DynamicResource BackgroundDarkBrush}">
-                    <Grid x:Name="DialerWorkspace" ClipToBounds="True">
+                    <Grid x:Name="DialerWorkspace" ClipToBounds="True" PreviewKeyDown="DialerWorkspace_PreviewKeyDown">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition x:Name="InlineCallColumn" Width="0"/>
                         </Grid.ColumnDefinitions>
-                    <Grid Name="DialerView" Visibility="Visible"
-                          HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                          MaxWidth="328" MinWidth="280">
+                    <!-- Keep the last keypad row and call buttons above the dock on short windows. -->
+                    <Viewbox StretchDirection="DownOnly" Margin="0,6">
+                    <Grid Name="DialerView" Width="328">
                         <Grid.RenderTransform>
                             <TranslateTransform x:Name="DialerSlide"/>
                         </Grid.RenderTransform>
@@ -287,7 +291,7 @@
                         </Grid.RowDefinitions>
 
                         <!-- Phone Number Input with Backspace -->
-                        <Grid Margin="0,0,0,10">
+                        <Grid x:Name="NumberEntry" Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="48"/>
                                 <ColumnDefinition Width="*"/>
@@ -325,12 +329,19 @@
                                     IsHitTestVisible="False"/>
                         </Grid>
 
+                        <StackPanel x:Name="ToneHeader" Visibility="Collapsed" Margin="0,0,0,20">
+                            <TextBlock Text="Keypad" FontSize="26" FontWeight="Light" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="ToneHint" Text="Send tones to the active call" FontSize="13"
+                                       Foreground="{DynamicResource AccentTextBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                        </StackPanel>
+
                         <!-- Numpad and Call Buttons (separate grids for independence) -->
                         <StackPanel Grid.Row="1"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Top">
 
                             <!-- CallerID selector (visible when user has assigned CallerIDs) -->
+                            <Grid x:Name="CallerIdHost">
                             <StackPanel Name="CallerIdPanel"
                                         Visibility="Collapsed"
                                         HorizontalAlignment="Center"
@@ -350,9 +361,9 @@
                                           AutomationProperties.Name="Outbound phone number"
                                           ToolTip="Select outbound phone number"/>
                             </StackPanel>
-                            
+                            </Grid>
                             <!-- Numpad buttons grid (independent) -->
-                            <Grid HorizontalAlignment="Center"
+                            <Grid x:Name="DialerKeys" HorizontalAlignment="Center"
                                   VerticalAlignment="Top">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
@@ -381,7 +392,7 @@
                             </Grid>
                             
                             <!-- Call buttons grid (aligned with numpad column 1, but independent) -->
-                            <Grid HorizontalAlignment="Center"
+                            <Grid x:Name="DialerCallButtons" HorizontalAlignment="Center"
                                   VerticalAlignment="Top"
                                   Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
@@ -507,6 +518,15 @@
                             </Grid>
                         </StackPanel>
                     </Grid>
+                    </Viewbox>
+
+                        <ContentControl x:Name="InlineCallHost" Grid.Row="1" Grid.ColumnSpan="2"
+                                        Visibility="Collapsed" Focusable="False" HorizontalContentAlignment="Stretch"
+                                        Margin="22,6,22,22" MaxWidth="1280">
+                            <ContentControl.RenderTransform>
+                                <TranslateTransform x:Name="CallDockSlide"/>
+                            </ContentControl.RenderTransform>
+                        </ContentControl>
 
                         <Border x:Name="InlineCallCard"
                                 Grid.Column="1"
@@ -524,10 +544,6 @@
                             <Grid>
                                 <Border CornerRadius="15" IsHitTestVisible="False" Background="{DynamicResource InlineCallVerticalShadowBrush}"/>
                                 <Border CornerRadius="15" IsHitTestVisible="False" Background="{DynamicResource InlineCallSideShadowBrush}"/>
-                                <ScrollViewer x:Name="InlineCallHost" VerticalAlignment="Center" Margin="18,16"
-                                              VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              HorizontalContentAlignment="Stretch"/>
                                 <StackPanel x:Name="BrowserCallStatus" Visibility="Collapsed" MaxWidth="440"
                                             Margin="24" VerticalAlignment="Center"
                                             PreviewKeyDown="BrowserCallerIdPicker_PreviewKeyDown">
@@ -673,6 +689,9 @@
                                     <Style TargetType="Border">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Visibility, ElementName=InlineCallCard}" Value="Visible">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=InlineCallHost}" Value="Visible">
                                                 <Setter Property="Visibility" Value="Collapsed"/>
                                             </DataTrigger>
                                         </Style.Triggers>

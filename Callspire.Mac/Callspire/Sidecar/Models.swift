@@ -163,6 +163,9 @@ struct CallState: Codable {
     var linkQualityDetail: String = ""
     var linkQualityLevel: String = "unknown"
     var linkQualityBars: Int = 0
+
+    var usesToneKeypad: Bool { wasAnswered && showControls && isKeypadVisible }
+    var canSendTones: Bool { usesToneKeypad && !isOnHold }
 }
 
 struct CallWindowInfo: Codable {
@@ -348,6 +351,7 @@ struct KommoContactLookup: Codable {
 
 struct ActiveCallKommoContext: Decodable {
     let contactName: String?
+    let leadId: Int64?
     let leadName: String?
 }
 

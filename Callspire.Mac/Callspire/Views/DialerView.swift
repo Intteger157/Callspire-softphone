@@ -7,6 +7,9 @@ struct DialerView: View {
     @FocusState private var numberFocused: Bool
     var compact = false
 
+    private var toneMode: Bool { state.call?.state.usesToneKeypad == true }
+    private var idle: Bool { state.call == nil && state.connectionPicker == nil }
+
     private let keys: [(String, String?)] = [
         ("1", nil), ("2", "ABC"), ("3", "DEF"),
         ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
@@ -23,16 +26,28 @@ struct DialerView: View {
             if !compact { Spacer(minLength: 16) }
 
             VStack(spacing: compact ? 16 : 22) {
-                numberDisplay
+                if toneMode {
+                    VStack(spacing: 6) {
+                        Text("Keypad").font(.system(size: 26, weight: .light))
+                        Text(state.call?.state.isOnHold == true ? "Call on hold" : "Send tones to the active call")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    numberDisplay
+                }
                 keypad
-                callActions
+                if state.call == nil || (!compact && !toneMode && state.call?.state.showIncomingButtons == false) {
+                    callActions
+                }
             }
 
             if !compact { Spacer(minLength: 24) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { numberFocused = !compact }
-        .onChange(of: compact) { numberFocused = !$0 }
+        .onAppear { numberFocused = idle }
+        .onChange(of: idle) { numberFocused = $0 }
+        .onChange(of: toneMode) { if $0 { numberFocused = false } }
     }
 
     // MARK: - Status
@@ -126,6 +141,7 @@ struct DialerView: View {
                     onSelect: { state.selectCallerId($0) }
                 )
                 .frame(maxWidth: width)
+                .disabled(state.call != nil)
             }
         }
     }
@@ -138,9 +154,20 @@ struct DialerView: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: compact ? 16 : 22) {
                     ForEach(row, id: \.0) { key in
-                        KeypadKey(label: key.0, letters: key.1, size: compact ? 54 : MacTheme.keypadKey) {
-                            state.setPhone(state.main.phoneNumber + key.0)
-                            numberFocused = true
+                        let size: CGFloat = compact ? 54 : MacTheme.keypadKey
+                        if toneMode {
+                            KeypadKey(label: key.0, letters: key.1, size: size) {
+                                guard state.call?.state.canSendTones == true else { return }
+                                state.callVerb("sendDtmf", digit: key.0)
+                            }
+                            .keyboardShortcut(KeyEquivalent(Character(key.0)), modifiers: [])
+                            .disabled(state.call?.state.canSendTones != true)
+                            .opacity(state.call?.state.isOnHold == true ? 0.45 : 1)
+                        } else {
+                            KeypadKey(label: key.0, letters: key.1, size: size) {
+                                state.setPhone(state.main.phoneNumber + key.0)
+                                numberFocused = true
+                            }
                         }
                     }
                 }
@@ -168,7 +195,7 @@ struct DialerView: View {
     }
 
     private var canDial: Bool {
-        !compact && state.main.canDialFromKeypad && !state.main.phoneNumber.trimmingCharacters(in: .whitespaces).isEmpty
+        idle && state.main.canDialFromKeypad && !state.main.phoneNumber.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }
 

@@ -132,10 +132,12 @@
                 <StackPanel x:Name="CallStatusPanel"
                             HorizontalAlignment="Center"
                             Margin="0,0,0,24">
-                    <Grid>
+                    <Grid x:Name="CallStatusRow">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <Border x:Name="InlineCallStatusDot" Width="7" Height="7" CornerRadius="4"
                                 Margin="0,7,8,0" VerticalAlignment="Top" Visibility="Collapsed"/>
@@ -184,18 +186,84 @@
                                    Foreground="{DynamicResource CallStatusMutedBrush}"/>
                     </StackPanel>
                 </StackPanel>
-                    <StackPanel x:Name="CallCrmPanel" Visibility="Collapsed">
-                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
-                                Margin="0,0,0,12"/>
-                        <TextBlock Text="amoCRM" FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock x:Name="CallCrmContact" FontSize="16" FontWeight="SemiBold"
-                                   Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock x:Name="CallCrmDeal" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    </StackPanel>
                 </StackPanel>
+
+                <!-- The dock hosts the same summary and controls as the standalone window. -->
+                <Border x:Name="InlineBar" Grid.RowSpan="5" Visibility="Collapsed"
+                        Background="{DynamicResource BackgroundLightBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1" CornerRadius="18" Padding="22,18" MinHeight="100">
+                    <Border.Resources>
+                        <Style x:Key="DockButton" TargetType="Button">
+                            <Setter Property="Width" Value="50"/>
+                            <Setter Property="Height" Value="50"/>
+                            <Setter Property="Margin" Value="6,0"/>
+                            <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="14"
+                                                BorderThickness="2" BorderBrush="Transparent" x:Name="Surface">
+                                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource TextPrimaryBrush}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="Surface" Property="Opacity" Value="0.7"/>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.45"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Border.Resources>
+                    <Grid x:Name="DockLayout" SizeChanged="DockLayout_SizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*" MinWidth="190" MaxWidth="310"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="DockBadge" Width="54" Height="54" CornerRadius="27"
+                                Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,16,0">
+                            <ic:SymbolIcon Symbol="CallOutbound" Width="25" Height="25"
+                                           Foreground="{DynamicResource DockCallingBrush}"/>
+                        </Border>
+                        <Border x:Name="CallCrmPanel" Grid.Column="2" Visibility="Collapsed"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0"
+                                VerticalAlignment="Center" Padding="22,0,14,0" Margin="10,0,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ic:SymbolIcon x:Name="CrmIcon" Symbol="Briefcase" Width="19" Height="19"
+                                               Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Top" Margin="0,1,10,0"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="amoCRM" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock x:Name="CallCrmContact" FontSize="14" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock x:Name="CallCrmDeal" FontSize="13" Margin="0,3,0,0"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
 
                 <!-- DTMF Keypad (появляется в центре) -->
                 <Grid Grid.Row="2"
@@ -387,7 +455,11 @@
                         HorizontalAlignment="Center"
                         VerticalAlignment="Bottom"
                         Margin="0,0,0,32">
-                    <ic:SymbolIcon Symbol="CallEnd" Width="32" Height="32" IconVariant="Regular" Foreground="White"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ic:SymbolIcon x:Name="HangupIcon" Symbol="CallEnd" Width="32" Height="32" IconVariant="Regular" Foreground="White"/>
+                        <TextBlock x:Name="HangupLabel" Text="End call" Visibility="Collapsed" Foreground="White"
+                                   FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                    </StackPanel>
                 </Button>
 
                 <!-- Кнопки для входящего звонка -->

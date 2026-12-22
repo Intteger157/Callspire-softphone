@@ -15,7 +15,7 @@ struct MainView: View {
         .alert(item: $state.alert) { a in
             Alert(title: Text(a.title), message: Text(a.text), dismissButton: .default(Text("OK")))
         }
-        .sheet(item: $state.update) { u in UpdateAvailableSheet(info: u).environmentObject(state) }
+        .sheet(item: updatePresentation) { u in UpdateAvailableSheet(info: u).environmentObject(state) }
         .sheet(isPresented: Binding(get: { state.gatewayLeadPhone != nil }, set: { if !$0 { state.finishLead(LeadSelectionResult(proceed: false, cancelled: true, leadId: nil)) } })) {
             GatewayLeadSheet(phone: state.gatewayLeadPhone ?? "").environmentObject(state)
         }
@@ -37,6 +37,19 @@ struct MainView: View {
                 }
             }
         }
+    }
+
+    // Keep an interrupted update pending until the call and any lead selection have finished.
+    private var canShowUpdate: Bool {
+        state.call == nil && !state.main.hasActiveCall && state.connectionPicker == nil &&
+        state.gatewayLeadPhone == nil && state.kommoPicker == nil && state.callDetails == nil
+    }
+
+    private var updatePresentation: Binding<UpdateInfo?> {
+        Binding(
+            get: { canShowUpdate ? state.update : nil },
+            set: { if canShowUpdate { state.update = $0 } }
+        )
     }
 
     // MARK: - Icon rail
@@ -113,36 +126,41 @@ private struct DialerWorkspace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
-    private var hasPanel: Bool { state.call != nil || state.connectionPicker != nil }
+    private var choosingLine: Bool { state.call == nil && state.connectionPicker != nil }
 
     var body: some View {
         GeometryReader { geometry in
             let panelWidth = min(520, geometry.size.width * 0.55)
-            let panelHeight: CGFloat = state.call == nil ? 460 : 376
-            HStack(alignment: .center, spacing: 0) {
-                DialerView(compact: hasPanel)
-                    .frame(width: hasPanel ? geometry.size.width - panelWidth : geometry.size.width)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    DialerView(compact: choosingLine || (state.call != nil && geometry.size.height < 720))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if hasPanel {
-                    Group {
-                        if let call = state.call {
-                            CallView(info: call).id(call.sessionId)
-                        } else if let request = state.connectionPicker {
-                            ConnectionSelectionPanel(request: request.value).id(request.id)
-                        }
+                    if choosingLine, let request = state.connectionPicker {
+                        ConnectionSelectionPanel(request: request.value)
+                            .id(request.id)
+                            .padding(22)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background { panelSurface }
+                            .frame(width: max(0, panelWidth - 24), height: max(0, min(460, geometry.size.height - 32)))
+                            .padding(.trailing, 24)
+                            .transition(.offset(x: 24).combined(with: .opacity))
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 22)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background { panelSurface }
-                    .frame(width: max(0, panelWidth - 24), height: max(0, min(panelHeight, geometry.size.height - 32)))
-                    .padding(.trailing, 24)
-                    .transition(.offset(x: 24).combined(with: .opacity))
+                }
+
+                if let call = state.call {
+                    CallView(info: call, compact: geometry.size.width < 920)
+                        .id(call.sessionId)
+                        .frame(maxWidth: 1280)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 18)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: hasPanel)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: choosingLine)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: state.call?.sessionId)
     }
 
     private var panelSurface: some View {
